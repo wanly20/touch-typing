@@ -77,7 +77,7 @@ async function sharkRound(page, { delay = 45, idle = false, shotName = null } = 
   const page = await newPage();
   await page.goto(URL);
   await shot(page, "01_home");
-  check((await page.$$(".card.is-locked")).length === 22, "22 of 23 lessons locked at the start");
+  check((await page.$$(".card.is-locked")).length === 23, "23 of 24 lessons locked at the start (incl. Great White)");
   check(await page.$eval(".card.is-locked", (b) => b.disabled), "locked lesson cards are disabled");
   await page.keyboard.press("Enter");
   check((await screenName(page)) === "lesson", "Enter opens lesson 1");
@@ -109,8 +109,25 @@ async function sharkRound(page, { delay = 45, idle = false, shotName = null } = 
   await sharkRound(page, { delay: 40, shotName: "10_shark_playing" });
   await shot(page, "11_shark_escaped");
   check((await page.textContent(".result-card h1")).includes("escaped"), "fast typing escapes the shark");
-  await page.keyboard.press("Enter"); // -> lesson 2
-  check((await page.textContent(".lesson h1")).includes("D and K"), "escaping opens lesson 2");
+  await shot(page, "v2_escaped_keep_swimming_offer");
+  check(!!(await page.$("#extra")), "escape result offers Keep swimming");
+
+  // ---- v2: Keep swimming (endless) ----
+  await page.click("#extra");
+  check((await page.textContent(".shark-mode h1")).includes("Keep swimming"), "Keep swimming opens");
+  await shot(page, "v2_keep_swimming_ready");
+  await page.keyboard.press("Space"); await sleep(2300);
+  for (let n = 0; n < 6; n++) await typeText(page, await page.$eval("#prompt", (el) => el.dataset.prompt), { delay: 35 });
+  await shot(page, "v2_keep_swimming_playing");
+  await page.waitForFunction(() => document.querySelector("#app").dataset.screen === "result", null, { timeout: 40000 });
+  await sleep(800);
+  await shot(page, "v2_keep_swimming_result");
+  check(/m!?$|best/i.test(await page.textContent(".result-card h1")), "Keep swimming ends with metres swum");
+  await page.keyboard.press("Escape");
+  check(!!(await page.$(".endless-row .best")), "lesson screen shows the Keep swimming best");
+  await shot(page, "v2_lesson1_with_keep_swimming");
+  await page.click('.note.good [data-go="lesson"]');
+  check((await page.textContent(".lesson h1")).includes("D and K"), "escaping opened lesson 2");
 
   // ---- Lesson 2: get eaten ----
   await page.keyboard.press("Enter"); await doTypingStep(page, { delay: 20 });
@@ -124,7 +141,7 @@ async function sharkRound(page, { delay = 45, idle = false, shotName = null } = 
   check(await page.$eval('[data-step="shark"]', (b) => b.disabled), "after being eaten the shark is locked until practice");
   await shot(page, "14_lesson2_after_eaten");
   await page.evaluate(() => document.querySelector('[data-go="home"]').click());
-  check((await page.$$(".card.is-locked")).length === 21, "lesson 3 still locked after being eaten");
+  check((await page.$$(".card.is-locked")).length === 22, "lesson 3 still locked after being eaten");
   await page.evaluate(() => document.querySelector('[data-go="progress"]').click());
   await shot(page, "15_progress");
   await page.evaluate(() => document.querySelector('[data-go="teacher-view"]').click());
@@ -144,8 +161,45 @@ async function sharkRound(page, { delay = 45, idle = false, shotName = null } = 
   await page.keyboard.press("Enter");
   await typeText(page, (await page.$eval("#text", (el) => el.dataset.text)).slice(0, 10), { delay: 30 });
   await shot(page, "20_learn_shift");
+
+  // ---- v2: Great White ----
+  await page.goto(URL);
+  await page.evaluate(() => document.querySelector('[data-i="23"][data-go="lesson"]').click());
+  await shot(page, "v2_great_white_lesson");
+  await page.evaluate(() => document.querySelector('[data-step="gate"]').click());
+  const gwText = await page.$eval("#text", (el) => el.dataset.text);
+  check(/[A-Z]/.test(gwText) && /\./.test(gwText), "Great White uses real sentences with capitals and full stops");
+  await typeText(page, gwText.slice(0, 40), { delay: 25 });
+  await shot(page, "v2_great_white_gate");
+  await typeText(page, gwText.slice(40), { delay: 25 });
+  await page.waitForFunction(() => document.querySelector("#app").dataset.screen === "result");
+  await sleep(800);
+  await shot(page, "v2_great_white_badge");
+  check((await page.textContent(".result-card h1")).includes("Great White"), "fast sentences earn the Great White badge");
+  await page.keyboard.press("Enter");
+  await shot(page, "v2_home_unlock_all");
+  await page.evaluate(() => document.querySelector('[data-go="progress"]').click());
+  await shot(page, "v2_progress");
+  await page.evaluate(() => document.querySelector('[data-go="teacher-view"]').click());
+  check((await page.$$(".flag")).length === 1, "unlock=all keeps its loud flag on Show my teacher");
+
+  // Multiplier: discreet mark only
   await page.goto(URL + "?unlock=off");
-  check((await page.$$(".card.is-locked")).length === 21, "?unlock=off locks them again (progress kept)");
+  check((await page.$$(".card.is-locked")).length === 21, "?unlock=off locks them again (progress kept; the Great White badge earned in preview stays)");
+  await page.evaluate(() => document.querySelector('[data-act="teacher-settings"]').click());
+  await page.$eval("#mult", (el) => { el.value = "0.8"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await shot(page, "v2_teacher_settings_0.8");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.querySelector('[data-go="teacher-view"]').click());
+  check((await page.$$(".flag")).length === 0, "multiplier 0.8: no loud flag on Show my teacher");
+  check((await page.$$(".when .mk")).length === 1, "multiplier 0.8: discreet mark after the time");
+  check(!/0\.8|×/.test(await page.textContent("#app")), "multiplier value not printed on Show my teacher");
+  await shot(page, "v2_show_my_teacher_discreet");
+  await page.evaluate(() => document.querySelector('[data-go="home"]').click());
+  check(!/0\.8|×/.test(await page.textContent("#app")), "multiplier value not printed on home");
+  await page.evaluate(() => document.querySelector('[data-act="teacher-settings"]').click());
+  await page.$eval("#mult", (el) => { el.value = "1"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await page.keyboard.press("Escape");
 
   // ---- Short Chromebook window (browser bars) ----
   await page.setViewportSize({ width: 1366, height: 650 });

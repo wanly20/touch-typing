@@ -13,10 +13,11 @@
   const isNode = typeof module === "object" && module.exports;
   const cfg = isNode ? require("./config.js") : root.TypingConfig;
   const words = isNode ? require("./words.js") : root.TypingWords;
-  const api = factory(cfg, words);
+  const sentences = isNode ? require("./sentences.js") : root.TypingSentences;
+  const api = factory(cfg, words, sentences);
   if (isNode) module.exports = api;
   else root.TypingCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (TypingConfig, WORDS) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (TypingConfig, WORDS, SENTENCES) {
   "use strict";
   const { CONFIG, LESSONS } = TypingConfig;
 
@@ -129,8 +130,15 @@
     const L = LESSONS[i], w = CONFIG.wpm;
     if (L.wpm) return L.wpm;
     if (L.kind === "letters") {
+      // Straight lines between the letterRamp points, by letters known.
+      const pts = w.letterRamp.map(([id, v]) => [knownLetters(LESSONS.findIndex((x) => x.id === id)).length, v]);
       const n = knownLetters(i).length;
-      return w.first + (w.allLetters - w.first) * Math.max(0, n - 2) / 24;
+      if (n <= pts[0][0]) return pts[0][1];
+      for (let k = 1; k < pts.length; k++) {
+        const [n0, v0] = pts[k - 1], [n1, v1] = pts[k];
+        if (n <= n1) return v0 + (v1 - v0) * (n - n0) / (n1 - n0);
+      }
+      return pts[pts.length - 1][1];
     }
     return w[L.kind === "words" ? "realWords" : L.kind];
   }
@@ -267,9 +275,27 @@
     return w;
   }
 
+  /** Real sentences (Great White), cut down to the keys known if ever used earlier. */
+  function sentenceText(i, rng, length) {
+    const allowed = allowedChars(i);
+    const out = [];
+    let len = -1;
+    while (len < length) {
+      let s = rng() < 0.5 ? pick(rng, SENTENCES.FIXED)
+        : `${pick(rng, SENTENCES.WHO)} ${pick(rng, SENTENCES.DID)} ${pick(rng, SENTENCES.WHEN)}.`;
+      if (out.length && s === out[out.length - 1]) continue;
+      if (!knowsShift(i)) s = s.toLowerCase();
+      s = [...s].filter((c) => allowed.has(c)).join("").replace(/ +/g, " ").trim();
+      out.push(s);
+      len += s.length + 1;
+    }
+    return out.join(" ");
+  }
+
   /** Random text of about `length` characters for lesson i. */
   function makeText(i, mode, rng, length) {
     rng = rng || makeRng(Date.now() ^ Math.floor(Math.random() * 1e9));
+    if (LESSONS[i].kind === "greatWhite") return sentenceText(i, rng, length || (mode === "gate" ? CONFIG.greatWhiteChars : CONFIG.practiceChars));
     if (mode === "learn") return learnText(i, rng, length);
     const target = length || (mode === "gate" ? CONFIG.gateChars : CONFIG.practiceChars);
     const parts = [];
@@ -352,19 +378,22 @@
   /* ---------------- The shark ---------------- */
 
   /**
-   * The shark swims toward the swimmer at `speed` units a second. Each correct
-   * character pushes it back; at exactly the target speed the push matches the
-   * swim (balance 1.0). A wrong key lets it lunge. Distance 0 = eaten.
+   * The shark swims toward the swimmer at `speed` x `factor` units a second.
+   * Each correct character pushes it back; at exactly the target speed the push
+   * matches the shark's starting speed (factor 1, balance 1.0). The app raises
+   * `factor` during a round (rampFactor) or an endless run (endlessFactor).
+   * A wrong key lets it lunge. Distance 0 = eaten.
    */
   function createShark(targetWpm, sc = CONFIG.shark) {
     const charsPerSec = Math.max(0.1, targetWpm * 5 / 60);
     return {
       distance: sc.startDistance,
       eaten: false,
+      factor: 1,
       push: (sc.speed / charsPerSec) * sc.balance,
       tick(ms) {
         if (this.eaten) return;
-        this.distance -= sc.speed * ms / 1000;
+        this.distance -= sc.speed * this.factor * ms / 1000;
         if (this.distance <= 0) { this.distance = 0; this.eaten = true; }
       },
       correct(n = 1) {
@@ -377,6 +406,10 @@
       },
     };
   }
+  /** Shark speed (x target) at a point in a round: 0 = start, 1 = last string. */
+  const rampFactor = (progress) => 1 + (CONFIG.shark.rampTo - 1) * Math.min(1, Math.max(0, progress || 0));
+  /** Shark speed (x target) after `seconds` of an endless "Keep swimming" run. */
+  const endlessFactor = (seconds) => 1 + CONFIG.endless.rampPerMinute * Math.max(0, seconds) / 60;
 
   /* ---------------- Progress and unlocking ---------------- */
 
@@ -385,6 +418,7 @@
     gateTries: 0, sharkTries: 0, sharkWins: 0, eaten: 0,
     bestGate: null,  // { wpm, accuracy, target, at }
     bestShark: null, // { wpm, accuracy, target, at }
+    bestSwim: null,  // Keep swimming: { metres, wpm, seconds, at }
   });
   function lessonRecord(progress, id) {
     if (!progress.lessons) progress.lessons = {};
@@ -398,18 +432,28 @@
     if (i < 0 || i >= LESSONS.length) return false;
     return !!unlockAll || i === 0 || isDone(progress, i - 1);
   }
-  /** The first lesson not yet finished (or the last one). */
+  const REQUIRED = LESSONS.map((L, i) => i).filter((i) => !LESSONS[i].optional);
+  const isGreatWhite = (i) => LESSONS[i] && LESSONS[i].kind === "greatWhite";
+  /** The first required lesson not yet finished (or the last required one). */
   function currentLesson(progress) {
-    for (let i = 0; i < LESSONS.length; i++) if (!isDone(progress, i)) return i;
-    return LESSONS.length - 1;
+    for (const i of REQUIRED) if (!isDone(progress, i)) return i;
+    return REQUIRED[REQUIRED.length - 1];
   }
 
   const STEPS = ["learn", "practice", "gate", "shark"];
+  /** Great White is only practice + speed test (no shark). */
+  const stepsFor = (i) => (isGreatWhite(i) ? ["practice", "gate"] : STEPS);
+  /** "Keep swimming" (endless shark) is open after escaping a lesson's shark. Optional. */
+  function isEndlessOpen(progress, i, unlockAll) {
+    if (isGreatWhite(i) || !isLessonOpen(progress, i, unlockAll)) return false;
+    return !!unlockAll || isDone(progress, i);
+  }
   /** Steps inside a lesson also open in order. Being eaten means practise again first. */
   function isStepOpen(progress, i, step, unlockAll) {
     if (!isLessonOpen(progress, i, unlockAll)) return false;
     if (unlockAll) return true;
     const r = lessonRecord(progress, LESSONS[i].id);
+    if (isGreatWhite(i)) return step === "practice" || step === "gate"; // optional: no order inside
     if (step === "learn") return true;
     if (step === "practice") return r.learned;
     if (step === "gate") return r.practised;
@@ -419,6 +463,7 @@
   /** The step a student should do next in lesson i. */
   function nextStep(progress, i) {
     const r = lessonRecord(progress, LESSONS[i].id);
+    if (isGreatWhite(i)) return r.practised || r.done ? "gate" : "practice";
     if (!r.learned) return "learn";
     if (!r.practised || r.needsPractice) return "practice";
     if (!r.gatePassed) return "gate";
@@ -442,7 +487,7 @@
     else if (step === "gate") {
       r.gateTries++;
       out = { passed: fast && accurate, reason: !fast ? "slow" : !accurate ? "accuracy" : "" };
-      if (out.passed) { r.gatePassed = true; if (better(r.bestGate, entry)) r.bestGate = entry; }
+      if (out.passed) { r.gatePassed = true; if (isGreatWhite(i)) r.done = true; if (better(r.bestGate, entry)) r.bestGate = entry; }
     } else if (step === "shark") {
       r.sharkTries++;
       if (result.eaten) { r.eaten++; r.needsPractice = true; out = { passed: false, reason: "eaten" }; }
@@ -456,12 +501,25 @@
     return out;
   }
 
-  /** Numbers for the progress and "show my teacher" screens. */
+  /** Record a "Keep swimming" run. Never locks or unlocks anything. Returns { best }. */
+  function recordEndless(progress, i, result, now = Date.now()) {
+    const id = LESSONS[i].id;
+    const r = lessonRecord(progress, id);
+    const entry = { metres: Math.floor(result.metres), wpm: Math.floor(result.wpm), seconds: Math.floor(result.seconds), at: now };
+    const best = !r.bestSwim || entry.metres > r.bestSwim.metres;
+    if (best) r.bestSwim = entry;
+    progress.lessons[id] = r;
+    return { best, record: r.bestSwim };
+  }
+
+  /** Numbers for the progress and "show my teacher" screens (required lessons only, plus extras). */
   function summary(progress) {
-    let done = 0, bestWpm = 0, lastPassed = null, survived = 0, eaten = 0;
+    let done = 0, bestWpm = 0, lastPassed = null, survived = 0, eaten = 0, bestSwim = null, greatWhite = null;
     LESSONS.forEach((L, i) => {
       const r = progress.lessons && progress.lessons[L.id];
       if (!r) return;
+      if (r.bestSwim && (!bestSwim || r.bestSwim.metres > bestSwim.metres)) bestSwim = { index: i, ...r.bestSwim };
+      if (L.optional) { if (isGreatWhite(i) && r.done && r.bestGate) greatWhite = { ...r.bestGate }; return; }
       if (r.done) done++;
       survived += r.sharkWins || 0; eaten += r.eaten || 0;
       if (r.bestGate) {
@@ -469,7 +527,7 @@
         lastPassed = { index: i, ...r.bestGate };
       }
     });
-    return { done, total: LESSONS.length, current: currentLesson(progress), bestWpm, lastPassed, survived, eaten };
+    return { done, total: REQUIRED.length, current: currentLesson(progress), bestWpm, lastPassed, survived, eaten, bestSwim, greatWhite };
   }
 
   /* ---------------- Storage (never throws) ---------------- */
@@ -507,8 +565,9 @@
     isUsChar, baseKey, needsShift, fingerFor, shiftSideFor, describeKey, keyLabel,
     knownKeys, knownLetters, allowedChars, baseWpm, targetFor, clampMultiplier,
     makeRng, pseudoWord, realWordsFor, makeText, makePrompts,
-    wpm, accuracy, createSession, createShark,
+    wpm, accuracy, createSession, createShark, rampFactor, endlessFactor,
     lessonRecord, isDone, isLessonOpen, isStepOpen, currentLesson, nextStep, recordResult, summary,
+    REQUIRED, isGreatWhite, stepsFor, isEndlessOpen, recordEndless,
     createStore,
   };
 });

@@ -82,10 +82,17 @@
   }
   function teacherFlags() {
     const bits = [];
+    // Only "unlock all" gets a loud flag (it can signal a student skipping ahead).
+    // A changed speed multiplier is a discreet adjustment (e.g. a learning plan):
+    // it only gets the small mark after the time on "Show my teacher" (discreetMark).
     if (unlockAll()) bits.push('<span class="flag">Teacher unlock is on</span>');
-    if (multiplier() !== 1) bits.push(`<span class="flag">Speed targets ×${multiplier().toFixed(2)} on this device</span>`);
     return bits.join("");
   }
+  /** A tiny neutral dot after the time on "Show my teacher" when the speed multiplier isn't x1 (see README). */
+  const discreetMark = () => (multiplier() !== 1 ? '<span class="mk" aria-hidden="true">\u00b7</span>' : "");
+  const gwBadge = (s) => (s.greatWhite ? `<span class="big">${ICON.fin}${s.greatWhite.wpm}</span><span>Great White badge (WPM)</span>`
+    : '<span class="big">–</span><span>Great White badge (optional)</span>');
+  const swimTile = (s) => `<span class="big">${s.bestSwim ? s.bestSwim.metres + "<small> m</small>" : "–"}</span><span>longest Keep swimming run</span>`;
 
   function topbar(active) {
     const b = (id, label, extra = "") => `<button class="nav ${active === id ? "is-active" : ""}" data-go="${id}" ${extra}>${label}</button>`;
@@ -115,6 +122,7 @@
     if (a === "fullscreen") toggleFullscreen();
     if (a === "teacher-settings") openTeacherSettings();
     if (a === "step") startStep(+act.dataset.i, act.dataset.step);
+    if (a === "endless" && C.isEndlessOpen(progress(), +act.dataset.i, unlockAll())) showShark(+act.dataset.i, true);
   });
 
   function toggleFullscreen() {
@@ -181,18 +189,21 @@
 
   function showHome() {
     const cur = C.currentLesson(progress());
-    const allDone = C.summary(progress()).done === LESSONS.length;
+    const sum = C.summary(progress());
+    const allDone = sum.done === sum.total;
+    const gw = LESSONS.findIndex((L) => L.kind === "greatWhite");
     const next = C.nextStep(progress(), cur);
     const t = target(cur);
     const cards = LESSONS.map((L, i) => {
       const st = lessonState(i);
       const locked = st === "locked";
-      const label = `Lesson ${i + 1}: ${L.title}. ${st === "done" ? "Finished" : locked ? "Locked" : st === "current" ? "Up to here" : "Open"}`;
-      return `<li><button class="card is-${st}" ${locked ? 'disabled aria-disabled="true"' : `data-go="lesson" data-i="${i}"`} aria-label="${esc(label)}">
-        <span class="card-n">${i + 1}</span>
-        <span class="card-keys">${esc(keysText(L))}</span>
-        <span class="card-title">${esc(L.title)}</span>
-        <span class="card-state">${st === "done" ? ICON.tick : locked ? ICON.lock : st === "current" ? "Now" : ""}</span>
+      const opt = !!L.optional;
+      const label = `${opt ? "Optional challenge" : `Lesson ${i + 1}`}: ${L.title}. ${st === "done" ? (opt ? "Badge earned" : "Finished") : locked ? "Locked" : st === "current" ? "Up to here" : "Open"}`;
+      return `<li><button class="card is-${st} ${opt ? "is-optional" : ""}" ${locked ? 'disabled aria-disabled="true"' : `data-go="lesson" data-i="${i}"`} aria-label="${esc(label)}">
+        <span class="card-n">${opt ? ICON.fin : i + 1}</span>
+        <span class="card-keys">${opt ? "Great White" : esc(keysText(L))}</span>
+        <span class="card-title">${opt ? "Optional: real sentences" : esc(L.title)}</span>
+        <span class="card-state">${st === "done" ? (opt ? "Badge" : ICON.tick) : locked ? ICON.lock : st === "current" ? "Now" : ""}</span>
       </button></li>`;
     }).join("");
     show("home", `${topbar("home")}
@@ -202,7 +213,7 @@
             <h1>${allDone ? "You've finished every lesson!" : `Lesson ${cur + 1}: ${esc(LESSONS[cur].title)}`}</h1>
             <p class="lead">${allDone ? "Keep your speed up: replay any lesson or race the shark again." : `Next: <strong>${STEP_NAME[next]}</strong>${next === "gate" || next === "shark" ? ` (${t.wpm} WPM, ${t.accuracy}% accuracy)` : ""}`}</p>
             ${rec(cur).needsPractice ? '<p class="note">The shark got you last time. Practise once more, then try again.</p>' : ""}
-            <button class="btn btn-big" data-go="lesson" data-i="${cur}" data-autofocus>${allDone ? "Open the last lesson" : "Continue"} <kbd>Enter</kbd></button>
+            <button class="btn btn-big" data-go="lesson" data-i="${allDone && gw >= 0 && !sum.greatWhite ? gw : cur}" data-autofocus>${allDone ? (gw >= 0 && !sum.greatWhite ? "Try the Great White challenge" : "Open the last lesson") : "Continue"} <kbd>Enter</kbd></button>
             ${storageNote()}${teacherFlags() ? `<p class="flags">${teacherFlags()}</p>` : ""}
           </div>
           <div class="how">
@@ -214,12 +225,13 @@
               <li><b>Escape the shark</b> to unlock the next keys.</li>
             </ol>
             <p class="rules">Eyes on the screen, fingers on the home row. Wrong key? Just press the right one.</p>
+            <p class="small">Extras, just for fun: <b>Keep swimming</b> after you escape a shark, and the <b>Great White</b> challenge at the end.</p>
           </div>
         </section>
         <h2 class="sr-only">All lessons</h2>
         <ol class="cards">${cards}</ol>
       </main>`, (s) => {
-      s.onKey = (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); showLesson(cur); } };
+      s.onKey = (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); showLesson(allDone && gw >= 0 && !sum.greatWhite ? gw : cur); } };
     });
   }
 
@@ -229,14 +241,15 @@
     if (!C.isLessonOpen(progress(), i, unlockAll())) return showHome();
     const L = LESSONS[i], r = rec(i), t = target(i);
     const next = C.nextStep(progress(), i);
-    const steps = C.STEPS.map((step) => {
+    const gwLesson = C.isGreatWhite(i);
+    const steps = C.stepsFor(i).map((step) => {
       const open = C.isStepOpen(progress(), i, step, unlockAll());
       const done = step === "learn" ? r.learned : step === "practice" ? r.practised && !r.needsPractice : step === "gate" ? r.gatePassed : r.done;
       const desc = {
         learn: "New keys with the keyboard picture and finger colours.",
-        practice: "Random text. The keyboard picture fades away.",
-        gate: `Random text, no picture. ${t.wpm} WPM and ${t.accuracy}% accuracy.`,
-        shark: `Type fast to push the shark back. ${Math.round(t.wpm * CONFIG.shark.wpmFactor)} WPM unlocks the next lesson.`,
+        practice: gwLesson ? "Real sentences to warm up. No keyboard picture." : "Random text. The keyboard picture fades away.",
+        gate: gwLesson ? `Real sentences at ${t.wpm} WPM and ${t.accuracy}% accuracy earn the Great White badge.` : `Random text, no picture. ${t.wpm} WPM and ${t.accuracy}% accuracy.`,
+        shark: `The shark speeds up as you go. Escape at ${Math.round(t.wpm * CONFIG.shark.wpmFactor)} WPM to unlock the next lesson.`,
       }[step];
       const best = step === "gate" && r.bestGate ? `<span class="best">Best: ${r.bestGate.wpm} WPM, ${r.bestGate.accuracy}%</span>`
         : step === "shark" && r.bestShark ? `<span class="best">Escaped at ${r.bestShark.wpm} WPM</span>` : "";
@@ -252,16 +265,22 @@
       <main class="lesson">
         <div class="lesson-head">
           <div>
-            <p class="kicker">Lesson ${i + 1} of ${LESSONS.length}</p>
+            <p class="kicker">${gwLesson ? "Optional challenge" : `Lesson ${i + 1} of ${C.REQUIRED.length}`}</p>
             <h1>${esc(L.title)}</h1>
             <p class="tip">${esc(L.tip)}</p>
             ${L.keys.length ? `<ul class="keylist">${L.keys.map((k) => `<li><span class="kcap">${esc(keyName(k))}</span> ${esc(C.describeKey(k).replace(/^[^:]*: /, ""))}</li>`).join("")}</ul>` : ""}
             ${r.needsPractice ? '<p class="note">The shark got you! Practise once more, then try the shark again.</p>' : ""}
-            ${r.done ? `<p class="note good">${ICON.tick} Finished. ${nextLesson ? `<button class="linkish" data-go="lesson" data-i="${i + 1}">Go to lesson ${i + 2}</button>` : ""}</p>` : ""}
+            ${r.done ? `<p class="note good">${ICON.tick} ${gwLesson ? `Great White badge earned at ${r.bestGate ? r.bestGate.wpm : "?"} WPM!` : "Finished."} ${nextLesson ? `<button class="linkish" data-go="lesson" data-i="${i + 1}">${LESSONS[i + 1].optional ? `Try the ${esc(LESSONS[i + 1].title)} challenge` : `Go to lesson ${i + 2}`}</button>` : ""}</p>` : ""}
           </div>
         </div>
-        <ol class="steps">${steps}</ol>
-        ${keyboardHtml(i, { cls: "kb-small" })}
+        <ol class="steps ${gwLesson ? "steps-2" : ""}">${steps}</ol>
+        ${C.isEndlessOpen(progress(), i, unlockAll()) ? `<div class="endless-row">
+          <div><h3>${ICON.fin} Keep swimming <span class="opt">optional</span></h3>
+          <p>An endless run: the shark keeps getting faster until it catches you. How far can you swim? Nothing is locked or unlocked here.</p></div>
+          ${r.bestSwim ? `<span class="best">Best: ${r.bestSwim.metres} m at ${r.bestSwim.wpm} WPM</span>` : ""}
+          <button class="btn btn-quiet" data-act="endless" data-i="${i}">Keep swimming</button>
+        </div>` : ""}
+        ${gwLesson || r.done ? "" : keyboardHtml(i, { cls: "kb-small" })}
         <p class="hint-line"><kbd>Esc</kbd> back to all lessons</p>
       </main>`, (s) => {
       s.onKey = (e) => {
@@ -339,15 +358,16 @@
     const session = C.createSession(text);
     const intro = {
       learn: `Type the letters below. The coloured key shows which finger to use. Start typing when you're ready.`,
-      practice: `Random text with every key you know. The keyboard picture fades away: keep your eyes on the screen.`,
-      gate: `Pass with <b>${t.wpm} WPM</b> and <b>${t.accuracy}% accuracy</b>. No keyboard picture. The clock starts with your first key.`,
+      practice: C.isGreatWhite(i) ? `Real sentences to warm up for the Great White.` : `Random text with every key you know. The keyboard picture fades away: keep your eyes on the screen.`,
+      gate: `${C.isGreatWhite(i) ? "Real sentences. " : ""}Pass with <b>${t.wpm} WPM</b> and <b>${t.accuracy}% accuracy</b>. No keyboard picture. The clock starts with your first key.`,
     }[step];
-    const kbCls = step === "gate" ? "kb-hidden" : step === "practice" ? "kb-fading" : "";
+    const kbCls = step === "practice" ? "kb-fading" : "";
+    const noKb = step === "gate" || C.isGreatWhite(i);
 
     show("typing", `
       <main class="typing step-${step}">
         <header class="type-head">
-          <div><p class="kicker">Lesson ${i + 1}: ${esc(L.title)}</p><h1>${STEP_NAME[step]}</h1></div>
+          <div><p class="kicker">${L.optional ? "Optional challenge" : `Lesson ${i + 1}`}: ${esc(L.title)}</p><h1>${STEP_NAME[step]}</h1></div>
           <dl class="live" aria-label="Live results">
             <div><dt>Speed</dt><dd id="live-wpm">0 <small>WPM</small></dd></div>
             <div><dt>Accuracy</dt><dd id="live-acc">100<small>%</small></dd></div>
@@ -361,7 +381,7 @@
         <div class="progress-bar" aria-hidden="true"><span id="bar"></span></div>
         <p class="finger-hint" id="hint" aria-live="polite"></p>
         <p class="warn-line" id="warn" role="status"></p>
-        ${step === "gate" ? '<p class="no-kb">No keyboard picture in the speed test. Eyes on the screen!</p>' : keyboardHtml(i, { cls: kbCls })}
+        ${noKb ? `<p class="no-kb">No keyboard picture${step === "gate" ? " in the speed test" : ""}. Eyes on the screen!</p>` : keyboardHtml(i, { cls: kbCls })}
       </main>`, (s) => {
       const box = $("#text"), kb = $(".kb-wrap"), hint = $("#hint"), warnEl = $("#warn"), bar = $("#bar");
       const spans = [...box.querySelectorAll(".c")];
@@ -428,8 +448,11 @@
     const wpmShown = Math.floor(st.wpm), accShown = Math.floor(st.accuracy);
     let title, body, primary, primaryLabel;
     if (step === "gate") {
-      if (out.passed) {
-        title = "Speed test passed!"; body = "The shark is waiting. Escape it to unlock the next keys.";
+      if (out.passed && C.isGreatWhite(i)) {
+        title = "Great White badge earned!"; body = "Real sentences at top speed. That's serious touch typing. The badge is on your progress screen.";
+        primary = () => showHome(); primaryLabel = "All lessons";
+      } else if (out.passed) {
+        title = "Speed test passed!"; body = "The shark is waiting. It speeds up as you go: keep your pace to the end.";
         primary = () => showShark(i); primaryLabel = "Face the shark";
       } else {
         title = "Not yet";
@@ -448,19 +471,20 @@
       primary, primaryLabel, again: () => showTyping(i, step), againLabel: step === "gate" && !out.passed ? null : "Do it again" });
   }
 
-  function showResult({ i, title, body, passed, wpm, acc, t, primary, primaryLabel, again, againLabel, eaten }) {
+  function showResult({ i, title, body, passed, wpm, acc, t, primary, primaryLabel, again, againLabel, eaten, extra, statsHtml }) {
     guardUntil = now() + 700;
     show("result", `
       <main class="result ${passed ? "is-pass" : "is-fail"} ${eaten ? "is-eaten" : ""}">
         <div class="result-card" role="status">
           <h1>${esc(title)}</h1>
-          <div class="result-stats">
+          <div class="result-stats">${statsHtml || `
             <div class="${t && wpm < t.wpm ? "miss" : ""}"><span class="big">${wpm}</span><span>WPM${t ? ` <small>(goal ${t.wpm})</small>` : ""}</span></div>
-            <div class="${t && acc < t.accuracy ? "miss" : ""}"><span class="big">${acc}%</span><span>accuracy${t ? ` <small>(goal ${t.accuracy}%)</small>` : ""}</span></div>
+            <div class="${t && acc < t.accuracy ? "miss" : ""}"><span class="big">${acc}%</span><span>accuracy${t ? ` <small>(goal ${t.accuracy}%)</small>` : ""}</span></div>`}
           </div>
           <p>${body}</p>
           <div class="result-actions">
             <button class="btn btn-big" id="primary" data-autofocus>${esc(primaryLabel)} <kbd>Enter</kbd></button>
+            ${extra ? `<button class="btn btn-quiet" id="extra">${esc(extra.label)}</button>` : ""}
             ${again && againLabel ? `<button class="btn btn-quiet" id="again">${esc(againLabel)}</button>` : ""}
             <button class="btn btn-quiet" id="back">Lesson ${i + 1} <kbd>Esc</kbd></button>
           </div>
@@ -468,6 +492,7 @@
       </main>`, (s) => {
       $("#primary").addEventListener("click", primary);
       const a = $("#again"); if (a) a.addEventListener("click", again);
+      const x = $("#extra"); if (x) x.addEventListener("click", extra.fn);
       $("#back").addEventListener("click", () => showLesson(i));
       s.onKey = (e) => {
         if (e.key === " ") { e.preventDefault(); return; } // Space never presses a button here
@@ -529,9 +554,12 @@
       </g>
     </svg>`;
 
-  function showShark(i) {
+  /** A shark round, or with `endless` an optional "Keep swimming" run. */
+  function showShark(i, endless = false) {
     const L = LESSONS[i], t = target(i), sc = CONFIG.shark;
-    const prompts = C.makePrompts(i, null, null, t.wpm);
+    const prompts = endless ? C.makePrompts(i, 12, null) : C.makePrompts(i, null, null, t.wpm);
+    const totalChars = prompts.reduce((a, p) => a + p.length + 1, 0);
+    const bestSwim = rec(i).bestSwim;
     const shark = C.createShark(t.wpm);
     const needWpm = Math.round(t.wpm * sc.wpmFactor);
     let idx = 0, session = C.createSession(prompts[0]);
@@ -542,12 +570,14 @@
     show("shark", `
       <main class="shark-mode">
         <header class="type-head">
-          <div><p class="kicker">Lesson ${i + 1}: ${esc(L.title)}</p><h1>Shark!</h1></div>
+          <div><p class="kicker">${L.optional ? "Optional challenge" : `Lesson ${i + 1}`}: ${esc(L.title)}</p><h1>${endless ? "Keep swimming" : "Shark!"}</h1></div>
           <dl class="live" aria-label="Live results">
             <div><dt>Speed</dt><dd id="live-wpm">0 <small>WPM</small></dd></div>
             <div><dt>Accuracy</dt><dd id="live-acc">100<small>%</small></dd></div>
-            <div><dt>Word</dt><dd id="live-n">1/${prompts.length}</dd></div>
-            <div class="goal"><dt>Goal</dt><dd>${needWpm} <small>WPM</small></dd></div>
+            ${endless ? `<div><dt>Swum</dt><dd id="live-m">0 <small>m</small></dd></div>
+            <div class="goal"><dt>Best</dt><dd>${bestSwim ? bestSwim.metres : 0} <small>m</small></dd></div>`
+            : `<div><dt>Word</dt><dd id="live-n">1/${prompts.length}</dd></div>
+            <div class="goal"><dt>Goal</dt><dd>${needWpm} <small>WPM</small></dd></div>`}
           </dl>
           <button class="btn btn-quiet" tabindex="-1" id="leave">Leave <kbd>Esc</kbd></button>
         </header>
@@ -558,9 +588,12 @@
         <div class="scene-wrap">${sceneSvg}
           <div class="overlay" id="overlay">
             <div class="overlay-card">
-              <h2>Escape the shark!</h2>
-              <p>Type each word to push the shark back. Too slow, or too many wrong keys, and it eats you.</p>
-              <p>Escape at <b>${needWpm} WPM</b> or faster to unlock the next keys.</p>
+              ${endless ? `<h2>Keep swimming!</h2>
+              <p>Just for fun: the shark keeps getting faster until it catches you. How far can you swim?</p>
+              <p>${bestSwim ? `Your best here: <b>${bestSwim.metres} m</b>.` : "1 metre for every correct key."}</p>`
+              : `<h2>Escape the shark!</h2>
+              <p>Type each word to push the shark back. It speeds up as you go, so keep your pace to the very end.</p>
+              <p>Escape at <b>${needWpm} WPM</b> or faster to unlock the next keys.</p>`}
               <p class="press">Press <kbd>Space</kbd> to start</p>
             </div>
           </div>
@@ -579,7 +612,8 @@
         promptEl.dataset.prompt = p;
         promptEl.innerHTML = [...p].map((ch, n) => `<span class="c ${n < session.pos ? "ok" : n === session.pos ? "cur" + (session.errorHere ? " bad" : "") : ""} ${ch === " " ? "sp" : ""}">${ch === " " ? " " : esc(ch)}</span>`).join("");
         nextEl.innerHTML = idx + 1 < prompts.length ? `next: <span>${esc(prompts[idx + 1])}</span>` : "last one!";
-        $("#live-n").textContent = `${Math.min(idx + 1, prompts.length)}/${prompts.length}`;
+        if (endless) $("#live-m").innerHTML = `${correct} <small>m</small>`;
+        else $("#live-n").textContent = `${Math.min(idx + 1, prompts.length)}/${prompts.length}`;
       }
       function drawShark() {
         const d = shark.distance;
@@ -598,6 +632,8 @@
         if (state !== "play") return;
         const dt = Math.min(100, ts - lastFrame); // a hidden tab doesn't count as shark time
         lastFrame = ts;
+        // The shark speeds up: through the round (by text typed) or, endless, over time.
+        shark.factor = endless ? C.endlessFactor(elapsed() / 1000) : C.rampFactor(chars / totalChars);
         shark.tick(dt);
         drawShark();
         if (shark.eaten) return end(true);
@@ -623,15 +659,28 @@
         cancelAnimationFrame(raf);
         const ms = now() - startedAt;
         const result = { wpm: C.wpm(chars, ms), accuracy: C.accuracy(correct, errors), eaten };
+        if (endless) {
+          const rec2 = C.recordEndless(progress(), i, { metres: correct, wpm: result.wpm, seconds: ms / 1000 });
+          save();
+          svg.classList.add("eaten");
+          const goE = () => showResult({ i, title: rec2.best ? `New best: ${correct} m!` : `Caught after ${correct} m`,
+            body: `Your best here: ${rec2.record.metres} m at ${rec2.record.wpm} WPM. Keep swimming is just for fun: nothing is locked or unlocked.`,
+            passed: true, wpm: Math.floor(result.wpm), acc: Math.floor(result.accuracy),
+            statsHtml: `<div><span class="big">${correct}</span><span>metres</span></div><div><span class="big">${Math.floor(result.wpm)}</span><span>WPM</span></div><div><span class="big">${Math.floor(result.accuracy)}%</span><span>accuracy</span></div>`,
+            primary: () => showShark(i, true), primaryLabel: "Swim again" });
+          endTimer = setTimeout(goE, reduceMotion ? 900 : 1600);
+          return;
+        }
         const out = C.recordResult(progress(), i, "shark", result, t);
         save();
         const wpmShown = Math.floor(result.wpm), accShown = Math.floor(result.accuracy);
-        const nextOpen = out.passed && i + 1 < LESSONS.length;
+        const nextOpen = out.passed && i + 1 < LESSONS.length && !LESSONS[i + 1].optional;
         let r;
         if (eaten) r = { title: "Chomp! The shark got you.", body: "Back to the practice pool: one practice round, then try the shark again.",
           primary: () => showTyping(i, "practice"), primaryLabel: "Practise" };
         else if (out.passed) r = { title: "You escaped!", body: nextOpen ? `Lesson ${i + 2} is unlocked: ${LESSONS[i + 1].title}.` : "That was the last lesson. You can touch type the whole keyboard!",
-          primary: () => (nextOpen ? showLesson(i + 1) : showHome()), primaryLabel: nextOpen ? `Lesson ${i + 2}` : "All lessons" };
+          primary: () => (nextOpen ? showLesson(i + 1) : showHome()), primaryLabel: nextOpen ? `Lesson ${i + 2}` : "All lessons",
+          extra: { label: "Keep swimming (just for fun)", fn: () => showShark(i, true) } };
         else r = { title: "You escaped, but only just", body: out.reason === "slow" ? `You need ${needWpm} WPM to unlock the next keys. Try again!` : `You need ${t.accuracy}% accuracy to unlock the next keys. Try again!`,
           primary: () => showShark(i), primaryLabel: "Try again" };
         const go = () => showResult({ i, ...r, passed: out.passed, eaten, wpm: wpmShown, acc: accShown, t: { wpm: needWpm, accuracy: t.accuracy } });
@@ -667,6 +716,7 @@
         if (res.done) {
           chars++; shark.correct(); // the space between words
           idx++;
+          if (endless && idx + 3 >= prompts.length) prompts.push(...C.makePrompts(i, 10, null));
           if (idx >= prompts.length) { drawShark(); updateLive(); return end(false); }
           session = C.createSession(prompts[idx]);
         }
@@ -683,12 +733,14 @@
     const rows = LESSONS.map((L, i) => {
       const r = progress().lessons[L.id];
       const st = lessonState(i);
-      return `<tr class="is-${st}">
-        <td>${i + 1}</td><td><span class="kcap">${esc(keysText(L))}</span> ${esc(L.title)}</td>
-        <td>${st === "done" ? `${ICON.tick} Finished` : st === "locked" ? "Locked" : r ? STEP_NAME[C.nextStep(progress(), i)] + " next" : "Not started"}</td>
+      const opt = !!L.optional;
+      return `<tr class="is-${st} ${opt ? "is-optional" : ""}">
+        <td>${opt ? "–" : i + 1}</td><td>${opt ? `${ICON.fin} <b>${esc(L.title)}</b> (optional)` : `<span class="kcap">${esc(keysText(L))}</span> ${esc(L.title)}`}</td>
+        <td>${st === "done" ? `${ICON.tick} ${opt ? "Badge earned" : "Finished"}` : st === "locked" ? "Locked" : r ? STEP_NAME[C.nextStep(progress(), i)] + " next" : "Not started"}</td>
         <td>${r && r.bestGate ? `${r.bestGate.wpm} WPM · ${r.bestGate.accuracy}%` : "–"}</td>
         <td>${r && r.bestShark ? `${r.bestShark.wpm} WPM` : "–"}</td>
-        <td>${r ? `${r.sharkWins || 0} / ${r.eaten || 0}` : "–"}</td>
+        <td>${r && !opt ? `${r.sharkWins || 0} / ${r.eaten || 0}` : "–"}</td>
+        <td>${r && r.bestSwim ? `${r.bestSwim.metres} m · ${r.bestSwim.wpm} WPM` : "–"}</td>
       </tr>`;
     }).join("");
     show("progress", `${topbar("progress")}
@@ -700,9 +752,11 @@
           <div class="tile"><span class="big">${s.lastPassed ? s.lastPassed.accuracy + "%" : "–"}</span><span>accuracy in latest speed test passed</span></div>
           <div class="tile"><span class="big">${s.survived}</span><span>shark escapes</span></div>
           <div class="tile"><span class="big">${s.eaten}</span><span>times eaten</span></div>
+          <div class="tile">${swimTile(s)}</div>
+          <div class="tile ${s.greatWhite ? "is-badge" : ""}">${gwBadge(s)}</div>
         </div>
         <table class="table">
-          <thead><tr><th>#</th><th>Lesson</th><th>Status</th><th>Best speed test</th><th>Shark escape</th><th>Escaped / eaten</th></tr></thead>
+          <thead><tr><th>#</th><th>Lesson</th><th>Status</th><th>Best speed test</th><th>Shark escape</th><th>Escaped / eaten</th><th>Keep swimming best</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
         <p class="small">Progress is saved only in this browser on this computer. Nothing is sent anywhere. ${storageNote()}</p>
@@ -717,7 +771,7 @@
     const cur = s.current;
     const d = new Date();
     const when = d.toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-    const dots = LESSONS.map((L, i) => `<span class="dot ${C.isDone(progress(), i) ? "on" : ""}" title="${esc(L.title)}"></span>`).join("");
+    const dots = C.REQUIRED.map((i) => LESSONS[i]).map((L, i) => `<span class="dot ${C.isDone(progress(), i) ? "on" : ""}" title="${esc(L.title)}"></span>`).join("");
     show("teacher-view", `
       <main class="teacher-view">
         <p class="kicker">Show my teacher</p>
@@ -729,8 +783,10 @@
           <div class="tile"><span class="big">${s.lastPassed ? s.lastPassed.accuracy + "%" : "–"}</span><span>accuracy in that test</span></div>
           <div class="tile"><span class="big">${s.bestWpm || "–"}</span><span>best speed test WPM</span></div>
           <div class="tile"><span class="big">${s.survived}<small> / ${s.eaten}</small></span><span>shark escapes / times eaten</span></div>
+          <div class="tile">${swimTile(s)}</div>
+          <div class="tile ${s.greatWhite ? "is-badge" : ""}">${gwBadge(s)}</div>
         </div>
-        <p class="when">Shown ${esc(when)}</p>
+        <p class="when">Shown ${esc(when)}${discreetMark()}</p>
         ${teacherFlags() ? `<p class="flags">${teacherFlags()}</p>` : ""}
         <button class="btn" data-go="home" data-autofocus>Done <kbd>Esc</kbd></button>
       </main>`, (sc) => { sc.onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); showHome(); } }; });
@@ -740,7 +796,7 @@
 
   const dialog = document.getElementById("teacher-dialog");
   function openTeacherSettings() {
-    const sample = [0, LESSONS.findIndex((L) => L.id === "z"), LESSONS.findIndex((L) => L.id === "words"), LESSONS.length - 1];
+    const sample = [0, LESSONS.findIndex((L) => L.id === "z"), LESSONS.findIndex((L) => L.id === "words"), LESSONS.findIndex((L) => L.id === "n56"), LESSONS.findIndex((L) => L.kind === "greatWhite")];
     const draw = () => {
       const m = multiplier();
       dialog.innerHTML = `<form method="dialog" class="dlg">

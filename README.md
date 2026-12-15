@@ -21,20 +21,37 @@ downloaded at runtime. It runs from GitHub Pages or straight from the file.
      fades as they go, and comes back for a moment after a mistake.
    - **Speed test**: random text (mostly made-up words) with **no keyboard picture**.
      It has to be done at the target speed **and** accuracy. The text is new every time.
-   - **Shark**: type about 45 seconds' worth of random strings (later, short garbled phrases) as they appear.
-     Each correct key pushes the shark back, and a wrong key lets it lunge forward.
+   - **Shark**: type about a minute's worth of random strings (later, short garbled
+     phrases) as they appear. Each correct key pushes the shark back, and a wrong key
+     lets it lunge forward. **The shark speeds up during the round**, so they have to
+     keep their pace right to the end.
      - **Eaten**: they go back to Practise and must finish one practice round before they
        can face the shark again.
      - **Escaped too slowly**: they try again.
      - **Escaped at the target speed**: the next lesson unlocks.
+   - **Keep swimming** (optional, just for fun): after escaping a lesson's shark, an
+     endless run where the shark keeps speeding up until it catches you. The score is
+     metres swum (1 metre per correct key), and the best run for each lesson is kept.
+     It never locks, unlocks or sends anyone back to practise.
 3. **Esc** leaves any screen. **Full screen** is in the top bar (or use the Chromebook's
    full-screen key).
-4. **My progress** shows each lesson's status, best speed test, shark escapes and times eaten.
-   **Show my teacher** is a big-number summary a student can hold up: lessons finished,
-   latest and best speed test, accuracy, escapes and times eaten. It also shows the date
-   and time, so an old screenshot can't be passed off as new. It contains no names.
+4. **Great White** (optional, after the last numbers lesson): real sentences with
+   capitals and punctuation, at 55 WPM and 95% accuracy. It has a practice round and a
+   speed test. Passing earns a badge of honour; nothing is locked behind it, and the
+   23 lessons count as "all finished" without it.
+5. **My progress** shows each lesson's status, best speed test, shark escapes, times
+   eaten, and the best Keep swimming run. It also shows the Great White badge.
+   **Show my teacher** is a big-number summary a student can hold up:
+   - lessons finished
+   - latest and best speed test, with accuracy
+   - shark escapes and times eaten
+   - longest Keep swimming run
+   - the Great White badge
 
-### The order of keys (23 lessons)
+   It also shows the date and time, so an old screenshot can't be passed off as new.
+   It contains no names.
+
+### The order of keys (23 lessons + the optional Great White)
 
 | # | Keys | # | Keys | # | Keys |
 |---|------|---|------|---|------|
@@ -45,7 +62,7 @@ downloaded at runtime. It runs from GitHub Pages or straight from the file.
 | 5 | G H | 13 | Q X | 21 | 2 9 |
 | 6 | E I | 14 | Z (alphabet done) | 22 | 1 0 |
 | 7 | R U | 15 | All the letters (real words mixed in) | 23 | 5 6 |
-| 8 | T Y | 16 | Shift (capitals) | | |
+| 8 | T Y | 16 | Shift (capitals) | – | Great White (optional: real sentences) |
 
 The lessons are in `LESSONS` in `js/config.js`. Each key's finger follows the standard
 US chart (6 is a right-index key). Capitals must use the **Shift on the other hand**:
@@ -75,44 +92,66 @@ Everything is in the `CONFIG` object at the top of `js/config.js`:
 | Setting | Default |
 |---|---|
 | Accuracy, every speed test and shark round | **95%** |
-| Lesson 1 (F J) | **15 WPM** |
-| Letter lessons 2–14 | rise in a straight line with the number of letters known |
-| Lesson 14 (Z: full alphabet, random pseudo-words) | **27 WPM** |
-| Lesson 15 (all letters, half real words) | **30 WPM** |
-| Shift and punctuation lessons | **25 WPM** |
-| Number lessons | **20 WPM** |
+| Lesson 1 (F J) | **20 WPM** |
+| Lesson 6 (E I) | **26 WPM** |
+| Lesson 9 (O N) | **30 WPM** |
+| Lesson 14 (Z: full alphabet, random pseudo-words) | **35 WPM** |
+| Letter lessons in between | straight lines between those points, by letters known (`letterRamp`) |
+| Lesson 15 (all letters, half real words) | **45 WPM** |
+| Shift and punctuation lessons | **32 WPM** |
+| Number lessons | **26 WPM** |
+| Great White (optional, real sentences) | **55 WPM** |
+| Shark | starts at the target, ends at **×1.15** the target (`rampTo`) |
 
-In between, lesson 4 is 18 WPM, lesson 6 is 20, lesson 9 is 23 and lesson 11 is 25.
+Every letter lesson: 20, 21, 23, 23, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35 WPM (lessons 1–14).
 
 Why these numbers:
 
-- **Random text removes the shortcuts.** Skilled typists slow down a lot when prose is
-  replaced by random letters, because they can no longer type familiar words as chunks
-  (Salthouse, 1986). So 27 WPM on random pseudo-words is a much harder bar than 27 WPM
-  on sentences, roughly like a typical school "fluent" prose speed.
+- **Calibrated on a real touch typist.** Juan (a touch typist) escaped the old lesson-14
+  shark at 42 WPM and 100% accuracy against a goal of 27, and it felt too easy. The
+  targets were raised by about ×1.3, so the full-alphabet target (35) is about 83% of a
+  touch typist's 42 WPM on random text. A fluent touch typist passes with a little room
+  to spare. Anyone who glances at the keys can't keep up.
+- **Made-up words vs random letters.** English-like pseudo-words are typed almost as
+  fast as real prose, but truly random letter strings are much slower, because typists
+  can't plan them as familiar letter patterns (Shaffer & Hardwick, 1968; Salthouse,
+  1986). This app's speed tests use mostly pronounceable made-up words (some random
+  clusters). That is close to prose speed, which is why the targets can sit near real
+  touch-typing speeds while the text still can't be memorised.
 - **Looking costs time on every key.** Self-taught typists can get fast on familiar
-  English. Feit, Weir & Oulasvirta (2016) found that experienced non-touch typists
-  could match touch typists, but they looked at their hands about twice as much.
-  Familiar words are exactly where that works. On random text with no keyboard picture,
-  each key needs a glance down and back. Our estimate is roughly half a second to a
-  second per key, which caps a "looker" at about 12–24 WPM. The targets from lesson 9
-  onward (23+ WPM) are set above that range.
-- **Early lessons are about habits, not speed.** With 2–4 keys, anyone can be fast, so
-  15–17 WPM mostly checks that fingers stay on F and J and accuracy stays at 95%. The
-  bar rises by about half a WPM per new letter, so it climbs gently.
-- **Adults for comparison:** a study of 168,000 online typists averaged about 52 WPM on
-  real sentences (Dhakal et al., 2018). Year 7 students typically type well under that.
-  30 WPM on half-random text is a high but reachable goal after a term of practice.
-- **The shark uses the same target.** At exactly the target speed the shark holds its
-  distance (`balance: 1.0`). Slower and it creeps closer: typing at around 80% of the target or slower, or making a
-  string of mistakes, usually gets you eaten before the round ends. Escaping only unlocks the next
-  lesson if the round's WPM is at least the target (`wpmFactor`).
+  English. Feit, Weir & Oulasvirta (2016) found that experienced non-touch typists could
+  match touch typists, but they looked at their hands about twice as much. On new random
+  text with no keyboard picture, each key needs a glance down and back. Our estimate is
+  roughly half a second to a second per key, which caps a "looker" at about 12–24 WPM.
+  Every target from lesson 1 (20 WPM) up is at or above that range.
+- **Adults for comparison:** adults average roughly 40–52 WPM on real text (Dhakal et
+  al., 2018: about 52 WPM across 168,000 volunteer typists). So 45 WPM on half-real text
+  and 55 WPM on sentences (the optional Great White) are adult-typist territory on
+  purpose.
+- **The shark speeds up.** Each correct key pushes the shark back by the amount that
+  exactly matches its *starting* speed at the target WPM (`balance: 1.0`). During the
+  round the shark speeds up to ×1.15 the target by the last string (`rampTo`).
+  Simulated steady typists, over every lesson:
+  - at exactly the target: always eaten, about 85% of the way through
+  - at about ×1.03 the target: escapes
+  - at ×1.1 the target: always escapes
+  - at 80% of the target: eaten well before the end
+
+  Escaping also needs the round's WPM to be at least the target (`wpmFactor`). A round
+  is sized to last about 60 seconds at the target speed. An idle swimmer is eaten in
+  under 4 seconds, and each wrong key lets the shark lunge.
+- **Keep swimming:** the shark starts at the target speed and gets 15% faster every
+  minute (`endless.rampPerMinute`), so everybody is caught eventually. A typist at ×1.3
+  the target lasts a couple of minutes.
 
 **These are deliberately high. Watch the first weeks and tune them.**
 - To change them for everyone, edit `CONFIG` in `js/config.js`.
 - To change them for one student or one Chromebook, use the teacher settings below.
+  The multiplier also scales the shark, Keep swimming and the Great White.
 
 References:
+- Shaffer, L. H., & Hardwick, J. (1968). Typing performance as a function of text.
+  *Quarterly Journal of Experimental Psychology*, 20(4).
 - Salthouse, T. A. (1986). Perceptual, cognitive, and motoric aspects of transcription
   typing. *Psychological Bulletin*, 99(3).
 - Feit, A. M., Weir, D., & Oulasvirta, A. (2016). How we type: movement strategies and
@@ -139,11 +178,19 @@ afterwards, so students don't see the setting.
 - An unlock-all switch.
 - **Reset all progress**, which needs a second click to confirm.
 
-If the multiplier isn't ×1.00, or unlock is on, the **Show my teacher** screen and the
-home screen say so in red.
+**What students and classmates can see:**
+- **Unlock all** shows a loud red "Teacher unlock is on" flag, on the home screen and on
+  Show my teacher. A student who found `?unlock=all` could skip lessons, so this flag
+  is meant to be noticed.
+- **A changed speed multiplier** (up or down) is a discreet adjustment, for example for
+  a student on a learning plan. It is never printed on student screens. The only sign
+  is a **tiny dot (·) right after the time** on the Show my teacher screen
+  ("Shown Tue, 15 Dec, 11:44 am·"). A teacher who knows to look will see it; classmates
+  won't notice it. The student's goals on screen are the adjusted ones. To check the
+  value, open Teacher settings (`?teacher=1`).
 
 These overrides are hidden, not secure: a student who learns the address could use them.
-The red flags on the Show my teacher screen are there to catch that.
+The unlock flag and the dot are there to catch that.
 
 ## Privacy
 
@@ -174,6 +221,7 @@ The red flags on the Show my teacher screen are there to catch that.
 |---|---|
 | `js/config.js` | **Thresholds and lesson order**: the only file to edit for tuning |
 | `js/words.js` | Common English words, used only once all their letters are known |
+| `js/sentences.js` | Sentences and sentence parts for the Great White challenge |
 | `js/core.js` | Logic, no DOM: text generator, WPM and accuracy, shark model, unlock rules, storage |
 | `js/app.js` | Screens, keyboard picture, shark scene (drawn in SVG, no image files) |
 | `tests/core.test.js` | Unit tests: `node tests/core.test.js` |

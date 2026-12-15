@@ -21,16 +21,18 @@
     accuracy: 95,
 
     // Speed targets (WPM) for the speed test and the shark.
-    // Letter lessons rise in a straight line from `first` (lesson 1: F and J)
-    // to `allLetters` (the lesson that completes the alphabet), by how many
-    // letters the student knows. The other lessons use their own target.
+    // Letter lessons follow `letterRamp`: [lesson id, WPM] points, joined by
+    // straight lines according to how many letters the student knows.
+    // The other lessons use their own target. Tuned so that a touch typist
+    // who does about 42 WPM on random text passes the alphabet lesson at
+    // about 83% of their speed (see README).
     wpm: {
-      first: 15,        // 2 letters (F, J): random clusters
-      allLetters: 27,   // 26 letters: random pseudo-words, no keyboard picture
-      realWords: 30,    // "All the letters" lesson: real words mixed with pseudo-words
-      shift: 25,        // capitals (Shift) slow everybody down a little
-      punctuation: 25,  // , . ' ?
-      numbers: 20,      // the number row is the longest reach
+      letterRamp: [["fj", 20], ["ei", 26], ["on", 30], ["z", 35]],
+      realWords: 45,    // "All the letters" lesson: real words mixed with pseudo-words
+      shift: 32,        // capitals (Shift) slow everybody down a little
+      punctuation: 32,  // , . ' ?
+      numbers: 26,      // the number row is the longest reach
+      greatWhite: 55,   // optional Great White challenge: real sentences
     },
 
     // How long each typing step is (characters, spaces included).
@@ -47,19 +49,30 @@
     realWordShare: { practice: 0.3, gate: 0, gateWordsLesson: 0.5, gateLater: 0.25 },
 
     shark: {
-      roundSeconds: 45,     // a round has enough strings for this long at the target speed
+      roundSeconds: 60,     // a round has enough strings for this long at the target speed
       minPrompts: 8,        // ...and never fewer strings than this
-      startDistance: 55,    // 0 = eaten, 100 = as far away as it gets
+      startDistance: 45,    // 0 = eaten, 100 = as far away as it gets
       maxDistance: 100,
-      speed: 6,             // distance the shark swims per second (idle: eaten in about 9 s)
+      speed: 12,            // distance the shark swims per second at the start (idle: eaten in under 4 s)
       // Each correct key pushes the shark back. `balance` 1.0 means that typing
-      // at exactly the target speed holds the shark where it is: slower and it
-      // creeps closer, faster and you pull away.
+      // at exactly the target speed matches the shark's STARTING speed.
       balance: 1.0,
-      errorLunge: 4,        // a wrong key lets the shark lunge this far forward
-      wpmFactor: 1.0,       // surviving unlocks the next lesson only at target x this
+      // The shark speeds up during a round: from the target speed at the start
+      // to target x rampTo at the last string. Typing steadily at the target
+      // gets you eaten near the end; about 1.05x the target or faster escapes.
+      rampTo: 1.15,
+      errorLunge: 5,        // a wrong key lets the shark lunge this far forward
+      wpmFactor: 1.0,       // escaping unlocks the next lesson only at target x this
       countdownSeconds: 3,
     },
+
+    // "Keep swimming": optional endless run after escaping a lesson's shark.
+    // The shark starts at the target speed and keeps getting faster until it
+    // catches you. Score = metres swum (1 metre per correct key). Never locks anything.
+    endless: { rampPerMinute: 0.15 },
+
+    // Great White: optional final challenge on real sentences.
+    greatWhiteChars: 170,
 
     // Range of the teacher's per-device multiplier (?teacher=1).
     multiplier: { min: 0.5, max: 1.5, step: 0.05 },
@@ -119,6 +132,8 @@
       tip: "Little fingers reach up two rows: A to 1, ; to 0." },
     { id: "n56", title: "Numbers 5 and 6", keys: ["5", "6"], kind: "numbers",
       tip: "Index fingers stretch up and in: F to 5, J to 6. That's the whole keyboard!" },
+    { id: "great-white", title: "Great White", keys: [], kind: "greatWhite", optional: true,
+      tip: "Optional challenge: real sentences at top speed. Nothing is locked behind it. It's a badge of honour." },
   ];
 
   const api = { CONFIG, LESSONS };
