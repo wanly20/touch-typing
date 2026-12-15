@@ -20,10 +20,11 @@ nothing downloaded at runtime. It runs from GitHub Pages or straight from the fi
 1. Open the site and press **Enter** (Continue). Lessons go in order. Locked lessons
    can't be clicked.
 2. Each lesson has four steps, which also unlock in order:
-   - **Learn**: drills on the new keys. An on-screen keyboard shows each finger's colour,
-     the next key lights up, and a line tells them which finger and which way to reach.
+   - **Learn**: drills on the new keys. The keyboard picture has two hands on it. The next
+     key turns dark, the finger to use goes solid and reaches to it, and a line says the
+     same in words. Lessons 1 to 5 start with a short intro on where the hands go (below).
    - **Practise**: random text using every key learnt so far. The keyboard picture
-     fades as they go, and comes back for a moment after a mistake.
+     and the hands fade as they go, and comes back for a moment after a mistake.
    - **Speed test**: random text (mostly made-up words) with **no keyboard picture**.
      It has to be done at the target speed **and** accuracy. The text is new every time.
    - **Challenge**: type about a minute's worth of random strings (later, short garbled
@@ -95,6 +96,30 @@ In the Code challenge each string is one line of code (comments are left out).
 indented line are typed for the student, and they don't count towards speed. To make
 students type the indent themselves, set `code: { autoIndent: false }` in
 `js/config.js`.
+
+## Hands and the home row
+
+`js/hands.js` holds the hand drawing (original SVG), the key positions, and the intros.
+The home row is built up one finger pair at a time, and each intro plays once, before
+that lesson's first Learn drill:
+
+| Lesson | Intro |
+|---|---|
+| 1 | Index fingers on F and J, the bumps (eyes closed), the space bar, then try "F, space, J" |
+| 2 | Find the bumps, add the middle fingers (D, K), the home row starts here |
+| 3 | Add the ring fingers (S, L) |
+| 4 | Add the little fingers (A, ;), the whole home row |
+| 5 | Reach to G and H, then come back home |
+
+Students press the keys to move on. Nothing is scored, and a wrong key only gets a
+reminder. Only the fingers taught so far are drawn in place. A link on the Learn card
+("Where do my hands go?" in lesson 1, "Hands and home row" after that) replays the intros
+up to that lesson, and the arrow keys change screen. Intros already seen are kept in
+`settings.handIntros`. Students who had progress before the intros existed aren't made
+to watch them. Resetting all progress shows them again.
+
+Either thumb is fine for Space. The picture shows the right one, but the app can't tell
+which was used and never marks one as wrong.
 
 ## Typing rules
 
@@ -297,9 +322,10 @@ The unlock flag and the dot are there to catch that.
 - The app respects **prefers-reduced-motion**: no bobbing, waves, pops, shakes or
   glides. Only the threat still moves, because its position is the game.
 - Focus ring: a dark outline with a gold halo on every button.
-- Finger colours always have a second cue: right-hand keys are striped, and each key
-  (and legend chip) has a small finger letter in the corner (L little, R ring,
-  M middle, P pointer, T thumbs).
+- The finger to use is shown by position, not by colour: it goes solid and its tip lands
+  on the key, while the other fingers stay faint. The hint under the text says it in words.
+  The drawing is hidden from screen readers. With reduced motion the finger switches
+  without moving. The next space in the text shows a low bracket, not an empty gap.
 - The text box keeps the current line on row 1 or 2 (no jumping), word gaps are wide,
   ligatures are off, and labels are in sentence case (no all caps).
 - Large monospace text in **Atkinson Hyperlegible Mono** (see "Font" below), with the

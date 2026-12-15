@@ -26,9 +26,6 @@
   --sh2: 0 2px 6px rgba(18, 48, 74, 0.12), 0 2px 0 var(--line);
   --sh3: 0 10px 30px rgba(11, 37, 69, 0.28);
   --m1: 120ms; --m2: 200ms; --m3: 320ms; --m4: 600ms; --ease: cubic-bezier(.2, .8, .2, 1);
-  /* finger colours (left and right mirror each other; index fingers differ so the B/N split is clear) */
-  --f-lp: #f9a8c0; --f-lr: #fcc77f; --f-lm: #a6e3a1; --f-li: #8ccaf7;
-  --f-ri: #c7b2f5; --f-rm: #a6e3a1; --f-rr: #fcc77f; --f-rp: #f9a8c0; --f-th: #e2e8ee;
   --sans: "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "Atkinson Hyperlegible Mono", Cousine, "Roboto Mono", "DejaVu Sans Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -154,34 +151,63 @@ main { max-width: 1320px; margin: 0 auto; padding: var(--s4) var(--s6) var(--s6)
 .hint-line { color: var(--muted); font-size: var(--t-label); text-align: center; margin: var(--s2) 0 0; }
 
 /* ---------- keyboard picture ---------- */
-.kb-wrap { --u: 44px; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: var(--s2); transition: opacity 0.4s; }
+.kb-wrap { --u: 44px; --p: calc(var(--u) + 4px); display: flex; flex-direction: column; align-items: center; margin-top: var(--s2); transition: opacity 0.4s; }
 .kb-small { --u: 30px; }
 .lesson .kb-wrap { margin-top: 0; }
-.lesson .legend { font-size: var(--t-label); }
-.kb { background: #dbe5ee; padding: 6px; border-radius: var(--r2); display: flex; flex-direction: column; gap: 4px; }
+.kb { background: #dbe5ee; padding: 6px; border-radius: var(--r2); }
+.kb-grid { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .kb-row { display: flex; gap: 4px; }
-.key { width: calc(var(--u) * var(--w) + 4px * (var(--w) - 1)); height: var(--u); border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font: 700 calc(var(--u) * 0.38) var(--sans); line-height: 1; text-align: center; border-bottom: 3px solid #00000022; position: relative; }
-.key .sym { font-size: 0.75em; opacity: 0.85; margin-bottom: 1px; }
-.key.f-lp { background: var(--f-lp); } .key.f-lr { background: var(--f-lr); } .key.f-lm { background: var(--f-lm); } .key.f-li { background: var(--f-li); }
-.key.f-ri { background: var(--f-ri); } .key.f-rm { background: var(--f-rm); } .key.f-rr { background: var(--f-rr); } .key.f-rp { background: var(--f-rp); }
-.key.f-th, .key.f-none { background: #f4f7fa; font-size: calc(var(--u) * 0.3); font-weight: 600; color: #566d80; }
-/* Non-colour cue: right-hand keys are striped, and every key names its finger in the corner. */
-.key.rh::before, .chip.rh::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: repeating-linear-gradient(135deg, rgba(18, 48, 74, 0.16) 0 3px, transparent 3px 8px); }
-.key .ft { position: absolute; top: 2px; left: 4px; font: 700 calc(var(--u) * 0.22) var(--sans); font-style: normal; opacity: 0.75; }
-.key.unknown { filter: saturate(0.25) brightness(1.08); color: #7f93a4; }
-.key.new { outline: 3px solid var(--ink); outline-offset: -3px; }
-.key.bump::after { content: ""; position: absolute; bottom: 6px; width: 30%; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.6; }
-.key.next { transform: translateY(-2px); box-shadow: 0 0 0 4px var(--ink), 0 0 0 8px var(--gold); z-index: 1; filter: none; color: var(--ink); animation: pulse 1s var(--ease) 3; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 4px var(--ink), 0 0 0 12px #ffb70388; } }
-.legend { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
-.chip { position: relative; padding: 1px 10px 1px 6px; border-radius: var(--round); font-size: var(--t-label); font-weight: 700; display: inline-flex; gap: 4px; align-items: center; }
-.chip .ft { font-style: normal; background: #ffffffaa; border-radius: 4px; padding: 0 4px; }
-.chip.f-lp { background: var(--f-lp); } .chip.f-lr { background: var(--f-lr); } .chip.f-lm { background: var(--f-lm); } .chip.f-li { background: var(--f-li); }
-.chip.f-ri { background: var(--f-ri); } .chip.f-rm { background: var(--f-rm); } .chip.f-rr { background: var(--f-rr); } .chip.f-rp { background: var(--f-rp); }
-.chip.f-th { background: var(--f-th); }
-.legend-note { font-size: var(--t-label); color: var(--muted); }
+/* Order, back to front: keys, hands, letters. Keys must not make their own layer (no transform, filter or opacity). */
+.key { width: calc(var(--u) * var(--w) + 4px * (var(--w) - 1)); height: var(--u); border-radius: 7px; position: relative; background: #fff; color: var(--ink);
+  font: 700 calc(var(--u) * 0.4) var(--sans); line-height: 1; border-bottom: 3px solid #00000022; }
+.key .lab { position: absolute; z-index: 2; left: 0; right: 0; top: 9%; display: flex; gap: 0.3em; justify-content: center; }
+.kb-small .key .lab { top: 24%; }
+.key.wide { font-size: calc(var(--u) * 0.3); font-weight: 600; color: #566d80; }
+.key.unknown { background: #eaf0f5; color: #56708a; }
+.key.mod { background: #e6edf3; color: #8499aa; border-bottom-color: #00000011; }
+.key.new { box-shadow: inset 0 0 0 2px var(--primary); }
+.key.grouped { background: #cfe6f8; box-shadow: inset 0 0 0 3px var(--ink); }
+.key.bump::after { content: ""; position: absolute; z-index: 2; bottom: 4px; left: 34%; width: 32%; height: 3px; border-radius: 2px; background: currentColor; }
+.show-bumps .key.bump::after { left: 24%; width: 52%; height: 6px; background: var(--ink); box-shadow: 0 0 0 2px #fff; }
+/* The next key: filled dark with a white letter. The fingertip lands on its lower part. */
+.key.next { background: var(--ink); color: #fff; box-shadow: none; border-color: #000; font-weight: 800; }
+.key.next .sym { color: #9fb6c8; }
+.key.next-sym .sym { color: #fff; font-size: 1.2em; } .key.next-sym .sym + span { color: #9fb6c8; }
+
+/* ---------- hands ---------- */
+.with-hands .kb { margin-bottom: calc(var(--p) * 1.75 - 6px); }
+.hands { position: absolute; z-index: 1; left: 0; top: 0; width: calc(var(--p) * 15); height: calc(var(--p) * 6.75); pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent); }
+.hands path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.h-line { stroke: #3c5a73; } .h-fill { stroke: #dfe9f1; }
+.hands .h-line.palm { fill: #3c5a73; } .hands .h-fill.palm { fill: #dfe9f1; }
+.h-placed { opacity: 0.6; }
+/* A hand that is only partly taught: its placed fingers melt into the faint palm. */
+.h-part .h-line { stroke: url(#hp-line); } .h-part .h-fill { stroke: url(#hp-fill); }
+.h-part .h-line[data-rest$="t"] { stroke: url(#hq-line); } .h-part .h-fill[data-rest$="t"] { stroke: url(#hq-fill); }
+.h-relaxed { opacity: 0.25; }
+.h-placed .is-away, .h-relaxed .is-away { visibility: hidden; }
+.h-active { opacity: 0; transition: opacity var(--m1) linear; }
+.h-active path { transition: d var(--m1) var(--ease); }
+.h-active.is-on { opacity: 1; transition: none; }
+.h-active .h-line { stroke: url(#hf-line); } .h-active .h-fill { stroke: url(#hf-fill); }
+.h-active[data-f$="t"] .h-line { stroke: url(#ht-line); } .h-active[data-f$="t"] .h-fill { stroke: url(#ht-fill); }
+.h-nail { stroke: #d3ecfd; stroke-width: 26; }
+
+/* ---------- "where do my hands go?" intros ---------- */
+.hands-intro .type-head { justify-content: space-between; }
+.hi-zone { text-align: center; min-height: 224px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s2); }
+.hi-zone p { margin: 0; }
+.hi-more { font-size: var(--t-lg); min-height: 1.45em; }
+.hi-keys { font-size: var(--t-lg); font-weight: 700; }
+.hi-keys .kcap { font-size: 26px; margin: 0 2px; padding: 0 0.5em; }
+.hi-keys .kcap.is-now { background: var(--ink); border-color: var(--ink); color: #fff; }
+.hi-keys .kcap.is-done { background: var(--success-soft); border-color: var(--success); }
+.hi-zone .text-box { padding: var(--s1) var(--s8); }
+.hi-foot { display: flex; gap: var(--s5); align-items: center; justify-content: center; min-height: 46px; }
+.hi-foot .hint-line { margin: 0; }
+.hands-link { align-self: flex-start; font-size: var(--t-small); }
+
 .kb-fading { opacity: var(--fade, 1); }
 .kb-fading.reveal { opacity: 1; transition: none; }
 
@@ -204,6 +230,9 @@ main { max-width: 1320px; margin: 0 auto; padding: var(--s4) var(--s6) var(--s6)
 .text-box .w { white-space: nowrap; }
 .c { border-radius: 4px; font-variant-ligatures: none; }
 .c.sp { display: inline-block; width: 1.4ch; white-space: pre; }
+/* The space to type next: a highlighted block with a low bracket in it. */
+.c.sp.cur { position: relative; }
+.c.sp.cur::after { content: ""; position: absolute; left: 18%; right: 18%; bottom: 0.3em; height: 0.24em; border: 3px solid var(--ink); border-top: 0; }
 .c.ind { display: inline-block; width: 1ch; white-space: pre; }
 .c.nl { color: var(--muted); font-size: 0.7em; padding: 0 0.2em; }
 .c.ok, .c.auto { color: #6f8aa0; }
@@ -431,10 +460,15 @@ dialog::backdrop { background: #0a2a4488; }
 .dlg-actions { display: flex; gap: var(--s2); justify-content: flex-end; flex-wrap: wrap; margin-top: var(--s2); }
 
 /* ---------- short screens (Chromebook with browser bars, about 1366x650) ---------- */
+/* The lesson page's small keyboard picture only shows when there is room for it. */
+@media (max-height: 830px) {
+  .lesson .kb-wrap { display: none; }
+}
 @media (max-height: 700px) {
   main { padding-top: var(--s2); }
   .kb-wrap { --u: 35px; }
-  .lesson .kb-wrap { display: none; }
+  .hi-zone { min-height: 190px; }
+  .hands-intro .kb-wrap { --u: 40px; margin-top: 0; }
   .text-box { font-size: 30px; padding: var(--s2) var(--s5); }
   .hero h1 { font-size: 26px; }
   .result { padding-top: var(--s4); }
@@ -443,6 +477,9 @@ dialog::backdrop { background: #0a2a4488; }
   .typing .intro { margin: var(--s2) 0 var(--s1); }
   .typing { padding-bottom: var(--s2); }
   .finger-hint { margin-top: var(--s1); }
+}
+@media (min-height: 900px) and (min-width: 1100px) {
+  .typing .kb-wrap { --u: 58px; }
 }
 @media (max-width: 1000px) {
   .hero { grid-template-columns: 1fr; }

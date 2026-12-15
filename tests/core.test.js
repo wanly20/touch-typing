@@ -289,9 +289,71 @@ test("Enter and symbols: fingers, Shift side, hints", () => {
   assert.equal(C.shiftSideFor('"'), "left"); assert.equal(C.shiftSideFor("*"), "left");
   assert.equal(C.shiftSideFor(":"), "left"); assert.equal(C.shiftSideFor("<"), "left"); assert.equal(C.shiftSideFor(">"), "left");
   assert.equal(C.shiftSideFor("="), null); assert.equal(C.shiftSideFor("["), null);
-  assert.equal(C.hintFor("j"), "Next: J. Right pointer finger. It stays on its home key.");
-  assert.equal(C.hintFor("\n"), "Next: Enter. Right little finger. Stretch right from ;.");
-  assert.match(C.hintFor("("), /Right ring finger\. Reach up two rows from L\. Hold Left Shift\.$/);
+  assert.equal(C.hintFor("j", 1), "Next: J. Right index finger. It stays on its home key.");
+  assert.equal(C.hintFor("\n", 28), "Next: Enter. Right little finger. Stretch right from the ; key, then come back home.");
+  assert.match(C.hintFor("(", 24), /Right ring finger\. Reach up two rows from L, then come back home\. Hold Left Shift\.$/);
+  assert.equal(C.hintFor(" ", 0), "Next: space. Use your thumb.");
+});
+
+/* ---------------- hands and intros ---------------- */
+
+const H = require("../js/hands.js");
+const inBox = ([x, y], key) => { const b = H.KEY_BOX[key]; return x > b.x && x < b.x + b.w - H.GAP && y > b.y && y < b.y + 1 - H.GAP; };
+
+test("hands: every key in every lesson gets the finger from the map, and the fingertip lands on the key", () => {
+  const all = new Set([" "]);
+  C.LESSONS.forEach((L, i) => C.allowedChars(i).forEach((ch) => all.add(ch)));
+  assert.ok(all.size > 60 && all.has("\n") && all.has("T") && all.has('"'), `${all.size} characters`);
+  for (const ch of all) {
+    const ps = H.pressesFor(ch), side = C.shiftSideFor(ch), main = ps[ps.length - 1];
+    assert.equal(ps.length, side ? 2 : 1, JSON.stringify(ch));
+    assert.equal(main.finger, ch === " " ? "rt" : C.fingerFor(ch), JSON.stringify(ch));
+    assert.equal(main.key, ch === "\n" ? "Enter" : C.baseKey(ch));
+    if (side) {
+      assert.deepEqual([ps[0].finger, ps[0].key], side === "left" ? ["lp", "ShiftLeft"] : ["rp", "ShiftRight"]);
+      assert.notEqual(ps[0].finger[0], main.finger[0], "Shift is on the other hand");
+    }
+    for (const p of ps) assert.ok(inBox(p.tip, p.key), `${JSON.stringify(ch)}: ${p.finger} on ${p.key}`);
+  }
+});
+
+test("keyboard picture: full rows, space bar from C to M, resting fingers on their keys", () => {
+  for (const row of H.KB_ROWS) assert.ok(Math.abs(row.reduce((n, [, w = 1]) => n + w, 0) - H.COLS) < 1e-9);
+  const k = H.KEY_BOX;
+  assert.equal(k[" "].x, k.c.x); assert.equal(k[" "].x + k[" "].w, k.m.x + k.m.w);
+  for (const f of H.FINGERS) assert.ok(inBox(H.homeTip(f), f[1] === "t" ? " " : C.HOME[f]), f);
+  for (const t of ["lt", "rt"]) { const x = H.homeTip(t)[0]; assert.ok(x > k.v.x && x < k.n.x + 1, "thumbs rest under V to N"); }
+});
+
+test("intros: home row builds up one finger pair a lesson, and lesson 1 never mentions it", () => {
+  const kinds = (i) => [...new Set(H.placedFor(i).map((f) => f[1]))].sort().join("");
+  assert.deepEqual([0, 1, 2, 3, 4].map(kinds), ["it", "imt", "imrt", "imprt", "imprt"]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => H.introScreens(i, "only").length), [5, 3, 1, 2, 1, 0]);
+  assert.equal(H.introScreens(20, "upTo").length, 12);
+  const one = H.introScreens(0, "only").map((s) => s.say + s.more).join(" ") + C.LESSONS[0].tip
+    + ["f", "j", " "].map((k) => C.hintFor(k, 0) + C.describeKey(k, 0)).join(" ");
+  assert.ok(!/home/i.test(one), one);
+  for (let i = 0; i < 5; i++) for (const s of H.introScreens(i, "only")) for (const ch of s.keys) assert.ok(C.allowedChars(i).has(ch), `lesson ${i + 1}: ${ch}`);
+});
+
+test("intros: old progress counts as seen, new students start with none, reset shows them again", () => {
+  const mem = (raw) => { let v = raw ? JSON.stringify(raw) : null; return { getItem: () => v, setItem: (k, x) => { v = x; } }; };
+  const old = C.createStore(mem({ lessons: { fj: { learned: true, done: true } }, settings: { seenHow: true } }));
+  assert.equal(C.seenIntros(old.data).length, C.LESSONS.length);
+  assert.ok(old.data.lessons.fj.done && old.data.settings.seenHow, "saved progress still loads");
+  const fresh = C.createStore(mem({ lessons: {}, settings: { seenHow: true } }));
+  assert.deepEqual(C.seenIntros(fresh.data), []);
+  old.resetProgress();
+  assert.deepEqual(C.seenIntros(old.data), []);
+});
+
+test("student-facing text: no colour or 'ring' for what's next, and 'index finger' everywhere", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  for (const f of ["js/app.js", "js/config.js", "js/core.js", "js/hands.js", "README.md"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    assert.ok(!/yellow|colou?red key|finger colour|finger's colour|pointer finger|colour shows/i.test(src), f);
+  }
+  for (const ch of "abcdefghijklmnopqrstuvwxyz0123456789") assert.ok(!/\bring\b(?! finger)/i.test(C.hintFor(ch, 22)));
 });
 
 test("symbols practice is code-like and uses the new symbols", () => {
@@ -529,7 +591,7 @@ test("trophies: bronze at the goal, silver at 1.1x, gold at 1.2x", () => {
 
 test("student-facing text has no em dashes or spaced en dashes", () => {
   const fs = require("node:fs"), path = require("node:path");
-  for (const f of ["js/app.js", "js/config.js", "js/core.js", "js/modes.js", "js/code.js", "js/sentences.js", "index.html"]) {
+  for (const f of ["js/app.js", "js/config.js", "js/core.js", "js/hands.js", "js/modes.js", "js/code.js", "js/sentences.js", "index.html"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
     const strings = src.match(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g) || [];
     for (const s of strings) assert.ok(!/\u2014| \u2013 /.test(s), `${f}: ${s.slice(0, 80)}`);

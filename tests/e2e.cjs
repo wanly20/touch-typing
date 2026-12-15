@@ -30,6 +30,41 @@ const click = (page, sel) => page.evaluate((s) => document.querySelector(s).clic
 const overflowY = (page) => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
 const waitResult = async (page) => { await page.waitForFunction(() => document.querySelector("#app").dataset.screen === "result", null, { timeout: 60000 }); await sleep(800); };
 
+/** Goes through a "where do my hands go?" intro, checking each screen, then starts the drill. */
+async function passIntro(page, screens) {
+  for (let n = 0; n < screens.length; n++) {
+    const [title, keys] = screens[n];
+    check((await screenName(page)) === "hands" && (await page.textContent("h1")).includes(title), `intro screen ${n + 1}: "${title}"`);
+    check((await overflowY(page)) <= 0, `intro screen ${n + 1} fits`);
+    await shot(page, `50_intro_${title.slice(0, 22).replace(/\W+/g, "_")}`);
+    await typeText(page, keys, { delay: 20 });
+  }
+  check((await screenName(page)) === "hands" && (await page.isVisible("#start")), "intro waits for Enter before the drill");
+  await page.keyboard.press("Enter");
+  check((await screenName(page)) === "typing", "Enter starts the drill");
+}
+const INTRO1 = [["left index finger on F", "f"], ["right index finger on J", "j"], ["small bumps", "fj"], ["space bar with your thumb", " "], ["Now try it", "f j"]];
+const INTRO2 = [["Find the bumps", "fj"], ["middle fingers", "dk"], ["start of the home row", "dfjk"]];
+
+/** In the page: which fingers are solid, where their tips are, and whether that matches the next character. */
+const readHands = (page) => page.evaluate(() => {
+  const C = TypingCore, cur = document.querySelector(".c.cur"), ch = cur.classList.contains("nl") ? "\n" : cur.textContent;
+  const side = C.shiftSideFor(ch), base = C.baseKey(ch);
+  const want = [[ch === " " ? "rt" : C.fingerFor(ch), ch === "\n" ? "Enter" : base]];
+  if (side) want.push(side === "left" ? ["lp", "ShiftLeft"] : ["rp", "ShiftRight"]);
+  const on = [...document.querySelectorAll(".h-active.is-on")], bad = [];
+  if (on.length !== want.length) bad.push(`${on.length} fingers`);
+  if (document.querySelectorAll(".key.next").length !== want.length) bad.push("keys marked");
+  for (const [f, k] of want) {
+    const g = on.find((e) => e.dataset.f === f), key = document.querySelector(`.key[data-k="${CSS.escape(k)}"]`);
+    if (!g || !key.classList.contains("next")) { bad.push(`${f} on ${k}`); continue; }
+    const p = g.querySelector(".h-fill"), t = p.getPointAtLength(p.getTotalLength()).matrixTransform(p.getScreenCTM()), r = key.getBoundingClientRect();
+    if (!(t.x > r.left && t.x < r.right && t.y > r.top && t.y < r.bottom)) bad.push(`tip of ${f} is off ${k}`);
+    if (+getComputedStyle(g).opacity !== 1) bad.push(`${f} not solid`);
+  }
+  return { ch, bad };
+});
+
 async function doTypingStep(page, { delay = 50, errorsAt = [], shotAt = null, shotName = null, wrongKey = true } = {}) {
   const text = await page.$eval("#text", (el) => el.dataset.text);
   if (shotAt) {
@@ -97,7 +132,12 @@ async function playRound(page, { delay = 40, idle = false, shotName = null, shot
   check((await page.$$(".mode-tile")).length === 3, "Challenge step shows three mode tiles");
   check(await page.$eval(".endless-row", (e) => e.classList.contains("is-locked") && getComputedStyle(e).borderStyle === "dashed"), "Endless mode panel is dashed while locked");
   await page.keyboard.press("Enter");
-  check((await screenName(page)) === "typing", "Enter starts Learn");
+  check(await page.evaluate(() => !/home row|home key/i.test(document.querySelector("#app").textContent)), "lesson 1 intro: no 'home row' yet");
+  await page.keyboard.type("k");
+  check((await page.textContent("#warn")).includes("That was K. Try F.") && (await page.textContent("h1")).includes("left index"), "intro: a wrong key gets a gentle reminder");
+  check((await page.$$(".live")).length === 0, "intro: nothing is scored");
+  await passIntro(page, INTRO1);
+  check(await page.evaluate(() => !/home row|home key/i.test(document.querySelector("#app").textContent)), "lesson 1 Learn: no 'home row' yet");
   check(await page.$eval("#hint", (e) => !e.hasAttribute("aria-live")), "finger hint is not aria-live");
   check(await page.$eval("#text", (e) => e.getAttribute("role") === "group"), "text has role=group");
   await doTypingStep(page, { shotAt: 0.4, shotName: "03_learn_wrong_key" });
@@ -122,6 +162,7 @@ async function playRound(page, { delay = 40, idle = false, shotName = null, shot
   await typeText(page, ptext.slice(Math.floor(ptext.length * 0.6)), { delay: 35 });
   await waitResult(page);
   await page.keyboard.press("Enter"); // -> speed test
+  check((await page.$(".hands")) === null, "no hands in the speed test");
   check((await page.$(".kb-wrap")) === null, "no keyboard picture in the speed test");
   check((await page.textContent(".typing h1")).includes("Speed test: no keyboard picture."), "speed test heading");
   check((await page.textContent("#live-wpm")).trim() === "–", "live speed shows – at the start");
@@ -170,7 +211,7 @@ async function playRound(page, { delay = 40, idle = false, shotName = null, shot
   check((await page.textContent(".lesson h1")).includes("D and K"), "escaping opened lesson 2");
 
   // ---- Lesson 2: get caught (Shark), then check practice is needed ----
-  await page.keyboard.press("Enter"); await doTypingStep(page, { delay: 20 });
+  await page.keyboard.press("Enter"); await passIntro(page, INTRO2); await doTypingStep(page, { delay: 20 });
   await page.keyboard.press("Enter"); await doTypingStep(page, { delay: 20 });
   await page.keyboard.press("Enter"); await doTypingStep(page, { delay: 35 });
   await page.keyboard.press("Enter");
@@ -385,9 +426,99 @@ async function playRound(page, { delay = 40, idle = false, shotName = null, shot
   await p2.goto(URL);
   check((await p2.textContent("body")).includes("can't save your progress"), "blocked storage: app runs and says progress won't be saved");
   await p2.keyboard.press("Enter"); await p2.keyboard.press("Enter");
+  await passIntro(p2, INTRO1);
   await doTypingStep(p2, { delay: 15 });
   check((await screenName(p2)) === "result", "blocked storage: a lesson step still works");
   await shot(p2, "45_storage_blocked");
+
+  // ---- Intros: saved progress, replay, lessons 3 to 5 ----
+  const withData = (data) => `if (!localStorage.getItem("sharkTyping.v1")) localStorage.setItem("sharkTyping.v1", ${JSON.stringify(JSON.stringify(data))});`;
+  const openLesson = async (p, i) => { if (await p.$("#leave")) await p.keyboard.press("Escape"); if ((await screenName(p)) !== "home") await click(p, '[data-go="home"]'); await click(p, `[data-i="${i}"][data-go="lesson"]`); };
+  const doneRec = { learned: true, practised: true, gatePassed: true, done: true, bestGate: { wpm: 30, accuracy: 98 }, bestShark: { wpm: 31, target: 20 } };
+  const p4 = await newPage({ viewport: { width: 1366, height: 650 } }, withData({ lessons: { fj: doneRec, dk: doneRec }, settings: { seenHow: true } }));
+  await p4.goto(URL);
+  check((await p4.$$(".card.is-done")).length === 2, "progress saved before the intros still loads");
+  await openLesson(p4, 2);
+  await click(p4, '[data-step="learn"]');
+  check((await screenName(p4)) === "typing", "saved progress: straight to the drill, no intro forced");
+  await openLesson(p4, 2);
+  check((await p4.textContent(".hands-link")) === "Hands and home row", "lesson 3 has the 'Hands and home row' link");
+  await click(p4, ".hands-link");
+  check((await p4.textContent(".kicker")).includes("1 of 9"), "replay shows the intros up to this lesson (9 screens)");
+  await p4.keyboard.press("ArrowRight");
+  check((await p4.textContent("h1")).includes("right index"), "replay: → goes on");
+  await p4.keyboard.press("ArrowLeft");
+  for (const ch of "fjfj f jfjdkdfjksl") await typeText(p4, ch, { delay: 10 });
+  check(await p4.isVisible("#start"), "replay: the whole set can be typed through");
+  await p4.keyboard.press("Escape");
+  check((await screenName(p4)) === "lesson", "Esc leaves the intro");
+  await openLesson(p4, 0);
+  check((await p4.textContent(".hands-link")) === "Where do my hands go?", "lesson 1's link is 'Where do my hands go?'");
+  await click(p4, ".hands-link");
+  check((await p4.textContent(".kicker")).includes("1 of 5"), "lesson 1 replay shows only lesson 1's screens");
+  const p5 = await newPage({ viewport: { width: 1366, height: 650 } }, withData({ lessons: {}, settings: { unlockAll: true, handIntros: [] } }));
+  await p5.goto(URL);
+  for (const [i, scr] of [[2, [["ring fingers", "sl"]]], [3, [["little fingers", "a;"], ["whole home row", "asdfjkl;"]]], [4, [["G and H are between", "gh"]]]]) {
+    await openLesson(p5, i);
+    await click(p5, '[data-step="learn"]');
+    await passIntro(p5, scr);
+  }
+  await openLesson(p5, 4);
+  await click(p5, '[data-step="learn"]');
+  check((await screenName(p5)) === "typing", "an intro is shown only once");
+
+  // ---- Hands: every lesson, every key, three screen sizes ----
+  for (const viewport of [{ width: 1366, height: 650 }, { width: 1366, height: 768 }, { width: 1920, height: 1000 }]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const ph = await newPage({ viewport, reducedMotion: "reduce" }, withData({ lessons: { fj: { learned: true } }, settings: { unlockAll: true } }));
+    await ph.goto(URL);
+    const seen = new Set(), wrong = new Set();
+    let over = 0, lastI = await ph.evaluate(() => TypingCore.LESSONS.length - 2);
+    for (let i = 0; i <= lastI; i++) {
+      await openLesson(ph, i);
+      over = Math.max(over, await overflowY(ph));
+      const missing = () => ph.evaluate(([i, seen]) => TypingCore.LESSONS[i].keys.filter((k) => k !== "Shift" && !seen.includes(k)), [i, [...seen]]);
+      for (let tries = 0; tries < 4; tries++) {
+        if (tries && !(await missing()).length) break;
+        await openLesson(ph, i);
+        await click(ph, '[data-step="learn"]');
+        over = Math.max(over, await overflowY(ph));
+        const text = await ph.$eval("#text", (e) => e.dataset.text);
+        for (let n = 0; n < text.length - 1; n++) {
+          if (text[n] === " " && /\n *$/.test(text.slice(0, n)) && n) continue; // auto-indent
+          if (!seen.has(text[n])) { const r = await readHands(ph); if (r.ch !== text[n]) wrong.add(`expected ${text[n]}, read ${r.ch}`); r.bad.forEach((b) => wrong.add(`${r.ch}: ${b}`)); seen.add(text[n]); }
+          if (text[n] === "\n") await ph.keyboard.press("Enter"); else await ph.keyboard.type(text[n]);
+        }
+      }
+      for (const k of await missing()) wrong.add(`lesson ${i + 1}: ${k} never came up`);
+    }
+    check(wrong.size === 0 && seen.size > 55, `${size}: right finger, fingertip on the key, right Shift hand (${seen.size} characters) ${[...wrong].join(" | ")}`);
+    check(over <= 0, `${size}: every lesson page and Learn screen fits (overflow ${over}px)`);
+    const geo = await ph.evaluate(() => {
+      const r = (k) => document.querySelector(`.key[data-k="${CSS.escape(k)}"]`).getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".kb-row")].map((e) => [e.firstElementChild.getBoundingClientRect().left, e.lastElementChild.getBoundingClientRect().right]);
+      return { l: r(" ").left - r("c").left, r: r(" ").right - r("m").right, rows: rows.map(([a, b]) => Math.max(Math.abs(a - rows[0][0]), Math.abs(b - rows[0][1]))) };
+    });
+    check(Math.abs(geo.l) <= 2 && Math.abs(geo.r) <= 2, `${size}: space bar runs from C to M (${geo.l.toFixed(1)}, ${geo.r.toFixed(1)} px)`);
+    check(geo.rows.length === 5 && geo.rows.every((d) => d <= 2), `${size}: all five rows share the same edges`);
+  }
+
+  // ---- Hands keep up with fast typing, with the animation on; the next space is visible ----
+  const pf = await newPage({}, withData({ lessons: { fj: { learned: true } }, settings: { unlockAll: true } }));
+  await pf.goto(URL);
+  await openLesson(pf, 13);
+  await click(pf, '[data-step="practice"]');
+  const ft = await pf.$eval("#text", (e) => e.dataset.text);
+  let late = 0, spaceSeen = false;
+  for (let n = 0; n < 40; n++) {
+    const ok = await pf.evaluate(() => { const c = document.querySelector(".c.cur").textContent, on = [...document.querySelectorAll(".h-active.is-on")].map((g) => g.dataset.f).join(); return on === (c === " " ? "rt" : TypingCore.fingerFor(c)); });
+    if (!ok) late++;
+    if (ft[n] === " ") spaceSeen = await pf.$eval(".c.cur", (e) => { const a = getComputedStyle(e, "::after"); return parseFloat(a.borderBottomWidth) >= 2 && parseFloat(a.width) > 5; });
+    await pf.keyboard.type(ft[n]);
+  }
+  check(late === 0, "hands always show the current key during very fast typing");
+  check(spaceSeen, "a space to type next shows a low bracket, not an empty gap");
+  check(await pf.$eval(".kb-wrap", (e) => e.querySelector(".hands") && e.getAttribute("aria-hidden") === "true"), "Practise: the hands are in the fading picture and aria-hidden");
 
   // ---- Reduced motion ----
   const p3 = await newPage({ reducedMotion: "reduce" });

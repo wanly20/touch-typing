@@ -77,15 +77,15 @@
   const keyLabel = (k) => (k === " " ? "Space" : k === "\n" ? "Enter" : k === ";" ? "; (semicolon)" : k === "'" ? "' (apostrophe)"
     : k === "," ? ", (comma)" : k === "." ? ". (full stop)" : k === "/" ? "/" : k.toUpperCase());
 
-  /** "E: left middle finger, reach up from D" (for the Learn screen). */
-  function describeKey(ch) {
+  /** "E: left middle finger, reach up from D" (for the lesson page). Lesson 1 (i = 0) comes before the home row. */
+  function describeKey(ch, i) {
     if (ch === "Shift") return "Shift: little finger of the other hand (Right Shift for left-hand letters, Left Shift for right-hand ones)";
-    if (ch === " ") return "Space: either thumb";
+    if (ch === " ") return "Space: your thumb";
     const k = baseKey(ch), f = FINGER[k];
     if (!f) return keyLabel(ch);
     const home = HOME[f];
     let reach;
-    if (k === home) reach = "home key: rest your finger here";
+    if (k === home) reach = i === 0 ? "on the small bump" : "home key: rest your finger here";
     else if (k === "\n") reach = "stretch right from ;";
     else {
       const dr = rowOf(k) - rowOf(home);
@@ -97,26 +97,27 @@
     return text;
   }
 
-  const HINT_FINGER = { lp: "Left little finger", lr: "Left ring finger", lm: "Left middle finger", li: "Left pointer finger",
-    ri: "Right pointer finger", rm: "Right middle finger", rr: "Right ring finger", rp: "Right little finger", th: "Either thumb" };
-  /** "Next: J. Right pointer finger. It stays on its home key." (the Learn screen's hint) */
-  function hintFor(ch) {
+  /**
+   * "Next: T. Left index finger. Reach up from F, then come back home." (the Learn
+   * screen's hint). Lesson 1 (i = 0) comes before the home row, so it never says "home".
+   */
+  function hintFor(ch, i) {
     if (ch == null) return "";
-    if (ch === " ") return "Next: Space. Either thumb.";
+    if (ch === " ") return "Next: space. Use your thumb.";
     const k = baseKey(ch), f = FINGER[k];
-    const label = keyLabel(ch).split(" (")[0];
+    const label = keyLabel(ch);
     if (!f) return `Next: ${label}.`;
-    const home = HOME[f];
+    const home = HOME[f], from = home === ";" ? "the ; key" : keyLabel(home);
+    const finger = FINGER_NAME[f][0].toUpperCase() + FINGER_NAME[f].slice(1);
     let reach;
-    if (k === home) reach = "It stays on its home key.";
-    else if (k === "\n") reach = "Stretch right from ;.";
+    if (k === home) reach = i === 0 ? "" : " It stays on its home key.";
     else {
       const dr = rowOf(k) - rowOf(home);
-      const from = keyLabel(home).split(" ")[0];
-      reach = dr === -2 ? `Reach up two rows from ${from}.` : dr === -1 ? `Reach up from ${from}.` : dr === 1 ? `Reach down from ${from}.` : `Stretch sideways from ${from}.`;
+      const go = k === "\n" ? "Stretch right" : dr === -2 ? "Reach up two rows" : dr === -1 ? "Reach up" : dr === 1 ? "Reach down" : "Stretch sideways";
+      reach = ` ${go} from ${from}, then come back home.`;
     }
     const shift = needsShift(ch) ? ` Hold ${shiftSideFor(ch) === "left" ? "Left" : "Right"} Shift.` : "";
-    return `Next: ${label}. ${HINT_FINGER[f]}. ${reach}${shift}`;
+    return `Next: ${label}. ${finger}.${reach}${shift}`;
   }
 
   /* ---------------- Lessons and targets ---------------- */
@@ -786,8 +787,22 @@
         try { storage.setItem(STORE_KEY, JSON.stringify(data)); ok = true; return true; }
         catch (e) { ok = false; return false; }
       },
-      resetProgress() { data = { ...defaults(), settings: data.settings }; return this.save(); },
+      // A fresh start also shows the "where do my hands go?" intros again.
+      resetProgress() { data = { ...defaults(), settings: { ...data.settings, handIntros: [] } }; return this.save(); },
     };
+  }
+
+  /**
+   * Which hand intros this browser has seen: a list of lesson ids in settings.handIntros.
+   * Progress saved before the intros existed counts as having seen them all.
+   */
+  function seenIntros(data) {
+    const s = data.settings;
+    if (!Array.isArray(s.handIntros)) {
+      const started = Object.values(data.lessons || {}).some((r) => r && (r.learned || r.practised || r.gatePassed || r.done));
+      s.handIntros = started ? LESSONS.map((L) => L.id) : [];
+    }
+    return s.handIntros;
   }
 
   return {
@@ -799,6 +814,6 @@
     codeSnippets, symbolToken, medalFor, lessonMedal,
     lessonRecord, isDone, isLessonOpen, isStepOpen, currentLesson, nextStep, recordResult, summary,
     REQUIRED, isGreatWhite, stepsFor, isEndlessOpen, recordEndless,
-    createStore,
+    createStore, seenIntros,
   };
 });

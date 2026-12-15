@@ -12,6 +12,7 @@
   "use strict";
   const C = window.TypingCore;
   const M = window.TypingModes;
+  const H = window.TypingHands;
   const Sound = window.TypingSound;
   const { CONFIG, LESSONS } = C;
 
@@ -141,6 +142,7 @@
     const a = act.dataset.act;
     if (a === "fullscreen") toggleFullscreen();
     if (a === "teacher-settings") openTeacherSettings();
+    if (a === "hands") showHands(+act.dataset.i, true);
     if (a === "step") startStep(+act.dataset.i, act.dataset.step);
     if (a === "endless" && C.isEndlessOpen(progress(), +act.dataset.i, unlockAll())) showGame(+act.dataset.i, true);
     if (a === "sound") toggleSound(act);
@@ -162,57 +164,44 @@
 
   /* ---------------- Keyboard picture ---------------- */
 
-  const KB_ROWS = [
-    [["`"], ["1"], ["2"], ["3"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["0"], ["-"], ["="], ["Backspace", 2, "⌫"]],
-    [["Tab", 1.5, "Tab"], ["q"], ["w"], ["e"], ["r"], ["t"], ["y"], ["u"], ["i"], ["o"], ["p"], ["["], ["]"], ["\\", 1.5]],
-    [["Caps", 1.8, "Caps"], ["a"], ["s"], ["d"], ["f"], ["g"], ["h"], ["j"], ["k"], ["l"], [";"], ["'"], ["Enter", 2.2, "Enter"]],
-    [["ShiftLeft", 2.35, "Shift"], ["z"], ["x"], ["c"], ["v"], ["b"], ["n"], ["m"], [","], ["."], ["/"], ["ShiftRight", 2.65, "Shift"]],
-    [[" ", 7, "Space"]],
-  ];
-  const FINGER_ORDER = ["lp", "lr", "lm", "li", "ri", "rm", "rr", "rp", "th"];
-  const FINGER_SHORT = { lp: "little", lr: "ring", lm: "middle", li: "pointer", ri: "pointer", rm: "middle", rr: "ring", rp: "little", th: "thumbs" };
-  // Non-colour finger cue: a letter in the key's corner (and stripes on right-hand keys).
-  const FINGER_TAG = { lp: "L", lr: "R", lm: "M", li: "P", ri: "P", rm: "M", rr: "R", rp: "L", th: "T" };
   const SHIFTED_ON = {}; // base key -> shifted symbol on it
   for (const [sym, base] of Object.entries(C.SHIFTED)) SHIFTED_ON[base] = sym;
 
+  /**
+   * The keyboard picture. opts: cls, hands (fingers drawn in place; leave out for no hands),
+   * group (keys marked together), plain (don't outline the new keys). Letters sit above the hands, so they stay readable.
+   */
   function keyboardHtml(i, opts = {}) {
     const known = C.knownKeys(i);
-    const fresh = new Set(LESSONS[i].keys);
-    const shiftKnown = known.has("Shift");
-    const rows = KB_ROWS.map((row) => `<div class="kb-row">${row.map(([k, w = 1, label]) => {
+    const fresh = new Set(opts.plain ? [] : LESSONS[i].keys);
+    const group = new Set(opts.group || "");
+    const rows = H.KB_ROWS.map((row) => `<div class="kb-row">${row.map(([k, w = 1, label]) => {
       const isShift = k === "ShiftLeft" || k === "ShiftRight";
-      const ch = k === "Enter" ? "\n" : k;
-      const f = isShift ? (k === "ShiftLeft" ? "lp" : "rp") : C.FINGER[ch];
+      const ch = k === "Enter" ? "\n" : isShift ? "Shift" : k;
       const sym = SHIFTED_ON[k];
       const symKnown = sym && known.has(sym);
-      const isKnown = k === " " || (isShift ? shiftKnown : known.has(ch)) || symKnown;
-      const isNew = isShift ? fresh.has("Shift") : fresh.has(ch) || (sym && fresh.has(sym));
-      const shown = label || (symKnown && !/[0-9]/.test(k) ? `<span class="sym">${esc(sym)}</span>${esc(k)}` : symKnown ? `<span class="sym">${esc(sym)}</span>${esc(k)}` : k.length === 1 ? esc(k.toUpperCase()) : esc(k));
-      const hand = f && f !== "th" ? (f[0] === "r" ? "rh" : "lh") : "";
-      const cls = ["key", f ? "f-" + f : "f-none", hand, isKnown ? "known" : "unknown", isNew ? "new" : "", (k === "f" || k === "j") ? "bump" : ""].join(" ");
-      return `<div class="${cls}" data-k="${esc(k)}" style="--w:${w}">${shown}${f && isKnown ? `<i class="ft">${FINGER_TAG[f]}</i>` : ""}</div>`;
+      const isKnown = k === " " || known.has(ch) || symKnown;
+      const isNew = fresh.has(ch) || (sym && fresh.has(sym));
+      const name = label ? esc(label) : `${symKnown ? `<span class="sym">${esc(sym)}</span>` : ""}<span>${esc(k.toUpperCase())}</span>`;
+      const cls = ["key", label ? "wide" : "", H.MODIFIERS.has(k) ? "mod" : isKnown ? "known" : "unknown", isNew ? "new" : "", group.has(k) ? "grouped" : "", (k === "f" || k === "j") ? "bump" : ""].join(" ");
+      return `<div class="${cls}" data-k="${esc(k)}" style="--w:${w}"><span class="lab">${name}</span></div>`;
     }).join("")}</div>`).join("");
-    const legend = FINGER_ORDER.map((f) => `<span class="chip f-${f} ${f === "th" ? "" : f[0] === "r" ? "rh" : "lh"}"><i class="ft">${FINGER_TAG[f]}</i>${f === "th" ? "Space: thumbs" : (f[0] === "l" ? "Left " : "Right ") + FINGER_SHORT[f]}</span>`).join("");
-    return `<div class="kb-wrap ${opts.cls || ""}" aria-hidden="true">
-      <div class="kb">${rows}</div>
-      <div class="legend">${legend}<span class="legend-note">Stripes: right hand</span></div>
+    return `<div class="kb-wrap ${opts.cls || ""} ${opts.hands ? "with-hands" : ""}" aria-hidden="true">
+      <div class="kb"><div class="kb-grid">${rows}${opts.hands ? H.svg(opts.hands) : ""}</div></div>
     </div>`;
   }
-  /** Light up the key (and Shift) for the next character. */
+  /** Mark the next key (and Shift) and send the right fingers there. */
   function highlightKey(root, ch) {
-    root.querySelectorAll(".key.next").forEach((k) => k.classList.remove("next"));
-    if (ch == null) return;
-    const base = C.baseKey(ch);
-    const el = root.querySelector(`.key[data-k="${CSS.escape(base === "\n" ? "Enter" : base)}"]`);
-    if (el) { void el.offsetWidth; el.classList.add("next"); }
-    const side = C.shiftSideFor(ch);
-    if (side) { const s = root.querySelector(`.key[data-k="Shift${side === "left" ? "Left" : "Right"}"]`); if (s) s.classList.add("next"); }
+    root.querySelectorAll(".key.next").forEach((k) => k.classList.remove("next", "next-sym"));
+    const presses = H.pressesFor(ch);
+    for (const p of presses) {
+      const el = root.querySelector(`.key[data-k="${CSS.escape(p.key)}"]`);
+      if (el) { el.classList.add("next"); el.classList.toggle("next-sym", ch in C.SHIFTED && p.key === C.baseKey(ch)); }
+    }
+    H.setActive(root, presses);
   }
 
-  /* ---------------- Home ---------------- */
-
-  function lessonState(i) {
+    function lessonState(i) {
     if (C.isDone(progress(), i)) return "done";
     if (!C.isLessonOpen(progress(), i, unlockAll())) return "locked";
     return i === C.currentLesson(progress()) ? "current" : "open";
@@ -260,7 +249,7 @@
           <summary>How it works</summary>
           <div class="how-body">
             <p><b>Learn</b> the new keys with the keyboard picture. <b>Practise</b> while the picture fades away. Pass the <b>Speed test</b> on random text with no picture. Then win the <b>Challenge</b> (Shark, Scuba or Space) to unlock the next keys.</p>
-            <p>Eyes on the screen, fingers on the home row. Wrong key? Just press the right one. Extras, just for fun: <b>Endless mode</b> after a challenge, and the <b>Great White</b> at the end.</p>
+            <p>Eyes on the screen, not on your hands. Wrong key? Just press the right one. Extras, just for fun: <b>Endless mode</b> after a challenge, and the <b>Great White</b> at the end.</p>
           </div>
         </details>
         <h2 class="sr-only">All lessons</h2>
@@ -293,7 +282,7 @@
       const open = C.isStepOpen(progress(), i, step, unlockAll());
       const done = step === "learn" ? r.learned : step === "practice" ? r.practised && !r.needsPractice : step === "gate" ? r.gatePassed : r.done;
       const desc = {
-        learn: "New keys with the keyboard picture and finger colours.",
+        learn: "The new keys. The hands show which finger to use.",
         practice: gwLesson ? "Real sentences to warm up. No keyboard picture." : "Random text. The keyboard picture fades away.",
         gate: gwLesson ? `Real sentences at ${t.wpm} words per minute (WPM) and ${t.accuracy}% accuracy earn the badge.` : `Random text, no picture. ${t.wpm} words per minute (WPM) and ${t.accuracy}% accuracy.`,
         shark: `It speeds up as you go. Escape at ${needWpm} WPM or faster${nextIsLesson && !LESSONS[i + 1].optional ? ` to unlock lesson ${i + 2}` : ""}.`,
@@ -308,6 +297,7 @@
         <p>${desc}</p>${best}
         ${step === "shark" ? modePicker(i, open) : ""}
         ${btn}
+        ${step === "learn" ? `<button class="linkish hands-link" data-act="hands" data-i="${i}">${i === 0 ? "Where do my hands go?" : "Hands and home row"}</button>` : ""}
       </li>`;
     }).join("");
     const endlessOpen = C.isEndlessOpen(progress(), i, unlockAll());
@@ -319,7 +309,7 @@
           <p class="kicker">${gwLesson ? "Optional challenge" : `Lesson ${i + 1} of ${C.REQUIRED.length}`}</p>
           <h1>${esc(L.title)}</h1>
           <p class="tip">${esc(L.tip)}</p>
-          ${L.keys.length ? `<ul class="keylist">${L.keys.map((k) => `<li><span class="kcap">${esc(keyName(k))}</span> ${esc(C.describeKey(k).replace(/^[^:]*: /, ""))}</li>`).join("")}</ul>` : ""}
+          ${L.keys.length ? `<ul class="keylist">${L.keys.map((k) => `<li><span class="kcap">${esc(keyName(k))}</span> ${esc(C.describeKey(k, i).replace(/^[^:]*: /, ""))}</li>`).join("")}</ul>` : ""}
           ${r.needsPractice ? '<p class="note">You were caught. Do one Practise round, then rematch.</p>' : ""}
           ${r.done ? `<p class="note good">${ICON.tick} ${gwLesson ? `Great White badge earned at ${r.bestGate ? r.bestGate.wpm : "?"} WPM!` : "Finished."} ${nextOpen ? `<button class="linkish" data-go="lesson" data-i="${i + 1}">${LESSONS[i + 1].optional ? `Try the ${esc(LESSONS[i + 1].title)}` : `Go to lesson ${i + 2}`}</button>` : ""}</p>` : ""}
         </div>
@@ -360,6 +350,7 @@
   function startStep(i, step) {
     if (!C.isStepOpen(progress(), i, step, unlockAll())) return showLesson(i);
     if (step === "shark") return showGame(i, false);
+    if (step === "learn" && !rec(i).learned && H.INTROS[LESSONS[i].id] && !C.seenIntros(progress()).includes(LESSONS[i].id)) return showHands(i, false);
     return showTyping(i, step);
   }
 
@@ -458,6 +449,72 @@
   }
   function shake(el) { if (!el || reduceMotion) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
 
+  /* ---------------- "Where do my hands go?" (short intros, lessons 1 to 5) ---------------- */
+
+  /** Plays lesson i's intro, then its Learn drill. replay: every intro up to lesson i, with arrow keys to skip. */
+  function showHands(i, replay) {
+    const screens = H.introScreens(i, replay ? "upTo" : "only");
+    const drill = LESSONS[i].keys.length && i < 5 ? `Start the ${LESSONS[i].title} drill` : "Start Learn";
+    const finish = () => showTyping(i, "learn");
+    const go = (n) => {
+      const sc = screens[n], last = n === screens.length - 1;
+      const keys = [...sc.keys];
+      show("hands", `
+        <main class="typing hands-intro">
+          <header class="type-head">
+            <p class="kicker">${lessonLabel(i)}: where your hands go. ${n + 1} of ${screens.length}</p>
+            <button class="btn btn-quiet" tabindex="-1" id="leave">Leave <kbd>Esc</kbd></button>
+          </header>
+          <div class="hi-zone">
+            <h1>${esc(sc.say)}</h1>
+            <p class="hi-more">${esc(sc.more)}</p>
+            ${sc.text ? `<div class="text-box" id="text" role="group" aria-label="Text to type" data-text="${esc(sc.keys)}">${textHtml(sc.keys)}</div>`
+              : `<p class="hi-keys">Press ${keys.map((k) => `<span class="kcap">${esc(keyName(k))}</span>`).join(" ")}</p>`}
+            <p class="warn-line" id="warn" role="status"></p>
+          </div>
+          ${keyboardHtml(sc.lesson, { cls: sc.bumps ? "show-bumps" : "", hands: sc.placed, group: sc.group, plain: true })}
+          <div class="hi-foot">${replay ? '<span class="hint-line"><kbd>←</kbd> <kbd>→</kbd> change screen</span>' : ""}<button class="btn" id="start" hidden>${esc(drill)} <kbd>Enter</kbd></button></div>
+        </main>`, (s) => {
+        const kb = $(".kb-wrap"), warn = makeWarn($("#warn")), marks = [...app.querySelectorAll(sc.text ? ".c" : ".hi-keys .kcap")];
+        let pos = 0, ready = false;
+        const paint = () => {
+          highlightKey(kb, pos < keys.length ? keys[pos] : null);
+          marks.forEach((m, k) => {
+            m.classList.toggle(sc.text ? "ok" : "is-done", k < pos);
+            m.classList.toggle(sc.text ? "cur" : "is-now", k === pos);
+            if (k <= pos) m.classList.remove("bad");
+          });
+        };
+        paint();
+        say(`${sc.say} ${sc.more}`);
+        s.cleanup = () => { capsWarn = null; };
+        $("#leave").addEventListener("click", () => showLesson(i));
+        $("#start").addEventListener("click", finish);
+        s.onKey = (e) => {
+          if (e.key === "Escape") { e.preventDefault(); return showLesson(i); }
+          if (replay && e.key === "ArrowRight") { e.preventDefault(); return last ? finish() : go(n + 1); }
+          if (replay && e.key === "ArrowLeft") { e.preventDefault(); return n ? go(n - 1) : undefined; }
+          const ch = typedChar(e, warn, ready);
+          if (ch == null) return;
+          if (ready) return ch === "\n" ? finish() : undefined;
+          // Nothing is scored here: a wrong key only gets a gentle reminder.
+          if (ch.toLowerCase() !== keys[pos]) { warn.set(`That was ${keyName(ch)}. Try ${keyName(keys[pos])}.`); return; }
+          warn.clear(); Sound.tick(); pos++;
+          if (pos < keys.length) return paint();
+          if (!last) return go(n + 1);
+          paint();
+          ready = true;
+          const seen = C.seenIntros(progress());
+          for (const x of screens) if (!seen.includes(LESSONS[x.lesson].id)) seen.push(LESSONS[x.lesson].id);
+          save();
+          $("#start").hidden = false;
+          say(`Well done. Press Enter: ${drill}.`);
+        };
+      });
+    };
+    go(0);
+  }
+
   /* ---------------- Learn / Practise / Speed test ---------------- */
 
   function showTyping(i, step) {
@@ -466,7 +523,7 @@
     const session = C.createSession(text);
     const hasEnter = text.includes("\n");
     const intro = {
-      learn: "The key with the yellow ring is next. Its colour shows the finger.",
+      learn: `Use the finger that's lit up on the hands. ${i === 0 ? "Keep your index fingers on F and J." : i < 4 ? "Each finger stays on its own home key." : "Then bring it back to its home key."}${L.kind === "shift" ? " Capitals use two fingers at once." : ""}`,
       practice: C.isGreatWhite(i) ? "Real sentences to warm up for the Great White." : "Random text with every key you know. The keyboard picture fades away: keep your eyes on the screen.",
       gate: `${C.isGreatWhite(i) ? "Real sentences. " : ""}Pass with <b>${t.wpm} WPM</b> and <b>${t.accuracy}% accuracy</b>. The clock starts with your first key.`,
     }[step] + (hasEnter ? " <b>↵</b> means press Enter." : "") + (L.kind === "code" && CONFIG.code.autoIndent ? " Spaces at the start of a line are typed for you." : "");
@@ -495,7 +552,7 @@
           ${step === "gate" ? `<div class="pace" aria-hidden="true"><span class="pace-label">Pace</span><div class="pace-track"><span id="pace"></span><i class="pace-goal" title="goal"></i></div><span class="pace-note">information only</span></div>` : ""}
           <p class="finger-hint" id="hint"></p>
         </div>
-        ${noKb ? "" : keyboardHtml(i, { cls: kbCls })}
+        ${noKb ? "" : keyboardHtml(i, { cls: kbCls, hands: H.placedFor(i) })}
       </main>`, (s) => {
       const box = $("#text"), inner = $(".text-inner"), kb = $(".kb-wrap"), hint = $("#hint"), bar = $("#bar"), pace = $("#pace");
       const warn = makeWarn($("#warn"));
@@ -534,7 +591,7 @@
         if (cur) { cur.classList.add("cur"); cur.classList.toggle("bad", session.errorHere); scrollToLine(cur); }
         bar.style.width = `${(p / text.length) * 100}%`;
         const ch = session.expected();
-        if (step === "learn") hint.textContent = C.hintFor(ch);
+        if (step === "learn") hint.textContent = C.hintFor(ch, i);
         if (kb) {
           highlightKey(kb, ch);
           if (step === "practice") kb.style.setProperty("--fade", String(Math.max(0, 1 - (p / text.length) * 1.4)));
@@ -608,7 +665,7 @@
         primary = () => showGame(i, false); primaryLabel = `Start ${M.get(modeId()).name}`;
       } else {
         title = missedBy(st, t);
-        body = out.reason === "slow" ? "Keep your fingers on the home row and your eyes on the screen. The text is new every time."
+        body = out.reason === "slow" ? `${i === 0 ? "Keep your index fingers on F and J" : "Keep your fingers on the home row"} and your eyes on the screen. The text is new every time.`
           : "Slow down a little: accuracy first, then speed.";
         primary = () => showTyping(i, "gate"); primaryLabel = "Try again";
       }
@@ -1020,5 +1077,6 @@
   // No pasting, dropping text or autocomplete: there is no text field to fill.
   ["paste", "drop", "dragover", "beforeinput"].forEach((ev) => document.addEventListener(ev, (e) => { if (!dialog.contains(e.target)) e.preventDefault(); }));
 
+  C.seenIntros(progress()); // progress from before the intros: don't show them by force
   showHome();
 })();

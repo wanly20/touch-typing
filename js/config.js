@@ -120,7 +120,7 @@
   // "Shift" stands for both Shift keys (capitals).
   const LESSONS = [
     { id: "fj", title: "F and J", keys: ["f", "j"], kind: "letters",
-      tip: "Find the bumps on F and J. Index fingers home." },
+      tip: "Left index finger on F, right index finger on J. Feel for the small bumps." },
     { id: "dk", title: "D and K", keys: ["d", "k"], kind: "letters",
       tip: "Middle fingers rest on D and K, right next to your index fingers." },
     { id: "sl", title: "S and L", keys: ["s", "l"], kind: "letters",
