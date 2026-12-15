@@ -9,14 +9,15 @@ function test(name, fn) {
   catch (e) { console.error("FAIL", name, "\n   ", e.message); process.exitCode = 1; }
 }
 
-test("lessons add 1-2 keys each and never repeat a key", () => {
+test("lessons add 1-2 keys each (symbols: up to 3) and never repeat a key", () => {
   const seen = new Set();
   for (const L of C.LESSONS) {
-    assert.ok(L.keys.length <= 2, L.id);
+    assert.ok(L.keys.length <= (L.kind === "symbols" ? 3 : 2), L.id);
     for (const k of L.keys) { assert.ok(!seen.has(k), `repeat ${k}`); seen.add(k); }
   }
   for (const c of "abcdefghijklmnopqrstuvwxyz") assert.ok(seen.has(c), `missing ${c}`);
   for (const c of "0123456789") assert.ok(seen.has(c), `missing ${c}`);
+  for (const c of "=+()#\"-*/[]:<>\n") assert.ok(seen.has(c), `missing symbol ${JSON.stringify(c)}`);
 });
 
 test("generated text uses only keys learnt so far (every lesson, every mode)", () => {
@@ -27,7 +28,8 @@ test("generated text uses only keys learnt so far (every lesson, every mode)", (
       const texts = [C.makeText(i, "learn", rng), C.makeText(i, "practice", rng), C.makeText(i, "gate", rng), ...C.makePrompts(i, 12, rng)];
       for (const t of texts) {
         for (const ch of t) assert.ok(allowed.has(ch), `lesson ${i + 1} (${C.LESSONS[i].id}) used "${ch}" in "${t}"`);
-        assert.ok(!/^ | $|  /.test(t), `bad spacing in lesson ${i + 1}: "${t}"`);
+        const flat = t.replace(/\n +/g, "\n"); // code indents are allowed
+        assert.ok(!/^ | $|  | \n|\n\n|^\n|\n$/.test(flat), `bad spacing in lesson ${i + 1}: ${JSON.stringify(t)}`);
       }
     }
   }
@@ -104,6 +106,9 @@ test("targets: letter ramp 20 -> 26 -> 30 -> 35, other lessons, multiplier clamp
   assert.equal(at("great-white", 0.8), 44);   // multiplier applies to the Great White too
   assert.equal(at("fj", "nonsense"), 20);
   assert.equal(C.targetFor(0).accuracy, 95);
+  // Symbols 20 -> 24 (placeholders to calibrate), code 22.
+  assert.equal(at("sym1"), 20); assert.equal(at("sym6"), 24); assert.equal(at("code1"), 22); assert.equal(at("code3"), 22);
+  for (let i = ids.indexOf("sym1") + 1; i <= ids.indexOf("sym6"); i++) assert.ok(C.targetFor(i).wpm >= C.targetFor(i - 1).wpm);
 });
 
 test("unlock rules: strictly in order, steps in order, eaten means practise again", () => {
@@ -176,7 +181,7 @@ test("shark ramps up: steady at the target is eaten near the end; 1.1x the targe
     if (C.isGreatWhite(i)) continue;
     for (const seed of [3, 11, 29]) {
       const at1 = steadyRound(i, 1.0, i + seed);
-      assert.ok(at1.prompts >= C.CONFIG.shark.minPrompts);
+      assert.ok(at1.prompts >= (C.LESSONS[i].kind === "code" ? C.CONFIG.shark.minCodeLines : C.CONFIG.shark.minPrompts));
       assert.ok(at1.eaten, `lesson ${i + 1}: steady at target should be eaten`);
       assert.ok(at1.at > 0.7, `lesson ${i + 1}: eaten near the end, not at ${Math.round(at1.at * 100)}%`);
       assert.ok(steadyRound(i, 0.8, i + seed).eaten, `lesson ${i + 1}: 80% eaten`);
@@ -266,6 +271,269 @@ test("keyboard facts: fingers, shift side, US characters", () => {
   assert.equal(C.shiftSideFor("?"), "left"); assert.equal(C.shiftSideFor("f"), null);
   assert.ok(C.isUsChar("a") && C.isUsChar("~") && C.isUsChar(" "));
   assert.ok(!C.isUsChar("é") && !C.isUsChar("£") && !C.isUsChar("Shift") && !C.isUsChar("Dead"));
+});
+
+/* ---------------- v3: symbols, code, modes ---------------- */
+
+test("order: numbers, then symbols 1-6, then code 1-3, then the optional Great White", () => {
+  const ids = C.LESSONS.map((L) => L.id);
+  assert.deepEqual(ids.slice(ids.indexOf("n56")), ["n56", "sym1", "sym2", "sym3", "sym4", "sym5", "sym6", "code1", "code2", "code3", "great-white"]);
+  assert.equal(C.REQUIRED.length, 32);
+  for (const L of C.LESSONS) if (L.kind === "code") assert.ok(!/python/i.test(L.title + L.tip), "never named");
+});
+
+test("Enter and symbols: fingers, Shift side, hints", () => {
+  assert.equal(C.fingerFor("\n"), "rp"); assert.equal(C.keyLabel("\n"), "Enter");
+  assert.equal(C.shiftSideFor("("), "left"); assert.equal(C.shiftSideFor(")"), "left");
+  assert.equal(C.shiftSideFor("#"), "right"); assert.equal(C.shiftSideFor("+"), "left");
+  assert.equal(C.shiftSideFor('"'), "left"); assert.equal(C.shiftSideFor("*"), "left");
+  assert.equal(C.shiftSideFor(":"), "left"); assert.equal(C.shiftSideFor("<"), "left"); assert.equal(C.shiftSideFor(">"), "left");
+  assert.equal(C.shiftSideFor("="), null); assert.equal(C.shiftSideFor("["), null);
+  assert.equal(C.hintFor("j"), "Next: J. Right pointer finger. It stays on its home key.");
+  assert.equal(C.hintFor("\n"), "Next: Enter. Right little finger. Stretch right from ;.");
+  assert.match(C.hintFor("("), /Right ring finger\. Reach up two rows from L\. Hold Left Shift\.$/);
+});
+
+test("symbols practice is code-like and uses the new symbols", () => {
+  const sym1 = C.LESSONS.findIndex((L) => L.id === "sym1"), sym6 = C.LESSONS.findIndex((L) => L.id === "sym6");
+  const t1 = C.makeText(sym1, "gate", C.makeRng(3), 600);
+  assert.ok(/[a-z]+ = \d+/.test(t1) && /\+/.test(t1), t1);
+  const t6 = C.makeText(sym6, "practice", C.makeRng(3), 600);
+  assert.ok(t6.includes("\n") && /[<>]/.test(t6), "Enter lesson has new lines");
+  assert.ok(!C.makeText(sym1, "gate", C.makeRng(3), 600).includes("\n"), "no new lines before Enter is taught");
+});
+
+const { spawnSync } = require("node:child_process");
+function parsePython(src) {
+  const r = spawnSync("python3", ["-c", "import ast,sys; ast.parse(sys.stdin.read())"], { input: src, encoding: "utf8" });
+  if (r.error) throw r.error;
+  return r.status === 0 ? null : r.stderr.trim().split("\n").pop();
+}
+
+test("code lessons: every generated snippet is valid code (checked by a real parser)", () => {
+  const codeIs = C.LESSONS.map((L, i) => (L.kind === "code" ? i : -1)).filter((i) => i >= 0);
+  assert.equal(codeIs.length, 3);
+  const seen = new Set();
+  // Many snippets in one parser call per lesson: each is wrapped so an error names it.
+  for (const i of codeIs) {
+    for (let seed = 1; seed <= 300; seed++) {
+      for (const sn of C.codeSnippets(i, C.makeRng(seed * 7 + i), 1)) {
+        const src = sn.join("\n") + "\n";
+        seen.add(src);
+      }
+    }
+  }
+  const all = [...seen];
+  const batch = all.map((src, n) => `def _s${n}():\n` + src.split("\n").map((l) => (l ? "    " + l : l)).join("\n") + "    pass\n").join("\n");
+  assert.equal(parsePython(batch), null, "batch failed to parse");
+  for (const src of all.slice(0, 120)) assert.equal(parsePython(src), null, src); // and a sample on their own
+  assert.ok(all.length > 150, `variety: ${all.length} different snippets`);
+  // Whole practice and speed-test texts parse too, and use only taught keys.
+  for (const i of codeIs) for (const mode of ["learn", "practice", "gate"]) for (let seed = 1; seed <= 15; seed++) {
+    const t = C.makeText(i, mode, C.makeRng(seed));
+    assert.equal(parsePython(t + "\n"), null, t);
+  }
+});
+
+test("code lessons: the example from the brief, random names, comments only in typing steps", () => {
+  const c1 = C.LESSONS.findIndex((L) => L.id === "code1");
+  let found = false;
+  for (let seed = 1; seed < 200 && !found; seed++) found = C.makeText(c1, "practice", C.makeRng(seed)).includes("# Store two variables then print to the console\n");
+  assert.ok(found);
+  const a = C.makeText(c1, "gate", C.makeRng(1)), b = C.makeText(c1, "gate", C.makeRng(2));
+  assert.notEqual(a, b);
+  const c3 = C.LESSONS.findIndex((L) => L.id === "code3");
+  const ps = C.makePrompts(c3, null, C.makeRng(4), 22);
+  assert.ok(ps.every((p) => !p.startsWith("#") && p === p.trim()), "challenge strings: one line each, no comments, no indent");
+  assert.ok(ps.some((p) => p.startsWith("for ")));
+});
+
+test("auto-indent: after Enter the leading spaces are typed for you and don't count", () => {
+  const s = C.createSession("if x:\n    y", { autoIndent: true });
+  for (const ch of "if x:\n") s.press(ch, 0);
+  assert.equal(s.expected(), "y", "jumped over the indent");
+  assert.equal(s.press("y", 6000).done, true);
+  const st = s.stats(6000);
+  assert.equal(st.chars, 7); // 11 characters minus 4 automatic spaces
+  const manual = C.createSession("if x:\n    y", { autoIndent: false });
+  for (const ch of "if x:\n") manual.press(ch, 0);
+  assert.equal(manual.expected(), " ", "with autoIndent off the student types the spaces");
+});
+
+const M = require("../js/modes.js");
+
+/** Drives the ONE round model with a steady typist, optionally drawing every frame through a mode adapter. */
+function modelRound(i, factor, seed, mode, opts = {}) {
+  const t = C.targetFor(i).wpm;
+  const prompts = C.makePrompts(i, null, C.makeRng(seed), t);
+  const round = C.createRound({ targetWpm: t, prompts });
+  const cps = t * 5 / 60 * factor, dt = 50;
+  // The typist's key times: one key per 1/cps, plus a "reading the next string" pause where the space would be.
+  round.begin(0);
+  let k = 0, ms = 0, lay = null, maxSpeed = 0, maxVisible = 0;
+  const env = { W: 1300, H: 400, reduced: !!opts.reduced, textOn: opts.textOn || "objects", lesson: i, lessons: C.LESSONS.length };
+  while (round.state === "play" && ms < 10 * 60000) {
+    ms += dt;
+    round.frame(dt, ms);
+    while (round.state === "play" && k < Math.floor(ms / 1000 * cps)) {
+      const s = round.session;
+      if (s.pos < s.text.length) round.type(s.expected(), ms);
+      k++;
+      if (round.session !== s) k++; // next string: the gap costs one key's time
+    }
+    if (mode) {
+      const snap = round.snapshot(ms);
+      const next = M.get(mode).layout(snap, lay, { ...env, dt });
+      if (lay) for (const c of next.carriers) {
+        const was = lay.carriers.find((x) => x.k === c.k);
+        if (was) maxSpeed = Math.max(maxSpeed, Math.abs(c.x - was.x) / (dt / 1000));
+      }
+      maxVisible = Math.max(maxVisible, next.carriers.length);
+      lay = next;
+    }
+  }
+  const r = round.result();
+  return { eaten: r.eaten, chars: Math.round(r.progress * 1e6), wpm: r.wpm.toFixed(6), acc: r.accuracy, maxSpeed, maxVisible };
+}
+
+test("modes are renderers only: identical outcomes through every mode adapter, text on objects or card (x0.8, x1.0, x1.03, x1.1)", () => {
+  const lessons = [0, 4, 13, 14, 15, 22, 23, 28, 29, 31];
+  const tally = { 0.8: 0, 1: 0, 1.03: 0, 1.1: 0 }, runs = { 0.8: 0, 1: 0, 1.03: 0, 1.1: 0 };
+  for (const i of lessons) for (const f of [0.8, 1.0, 1.03, 1.1]) for (const seed of [5, 17]) {
+    const base = modelRound(i, f, i * 31 + seed, null);
+    for (const m of ["shark", "scuba", "space"]) for (const reduced of [false, true]) for (const textOn of ["objects", "card"]) {
+      const via = modelRound(i, f, i * 31 + seed, m, { reduced, textOn });
+      assert.deepEqual({ ...via, maxSpeed: 0, maxVisible: 0 }, { ...base, maxSpeed: 0, maxVisible: 0 }, `lesson ${i + 1} x${f} ${m}`);
+      if (!reduced) assert.ok(via.maxSpeed <= C.CONFIG.game.labelMaxPxPerSec + 1e-6, `${m}: labels moved at ${via.maxSpeed.toFixed(0)} px/s`);
+      assert.ok(via.maxVisible <= C.CONFIG.game.maxCarriers, `${m}: ${via.maxVisible} carriers visible`);
+    }
+    runs[f]++; if (!base.eaten) tally[f]++;
+    if (f === 0.8) assert.ok(base.eaten, `lesson ${i + 1}: x0.8 is caught`);
+    if (f === 1.0) assert.ok(base.eaten, `lesson ${i + 1}: steady at the target is caught`);
+    if (f === 1.1) assert.ok(!base.eaten, `lesson ${i + 1}: x1.1 escapes`);
+  }
+  console.log("      escapes by speed:", Object.keys(runs).map((f) => `x${f}: ${tally[f]}/${runs[f]}`).join(", "));
+});
+
+test("round model: snapshots are frozen (a renderer can't change the game), idle is caught, wrong key lunges", () => {
+  const round = C.createRound({ targetWpm: 20, prompts: ["fj", "jf", "ff"] });
+  round.begin(0);
+  const snap = round.snapshot(0);
+  assert.throws(() => { "use strict"; snap.distance = 100; });
+  assert.throws(() => { "use strict"; snap.active.pos = 2; });
+  assert.throws(() => { "use strict"; snap.prompts.push({}); });
+  const d0 = round.snapshot(0).distance;
+  round.type("k", 10);
+  assert.equal(round.snapshot(10).distance, d0 - C.CONFIG.shark.errorLunge);
+  let t = 10;
+  while (round.state === "play" && t < 10000) { t += 50; round.frame(50, t); }
+  assert.equal(round.result().eaten, true);
+  assert.ok(t < 5000, "idle swimmer is caught in under 5 s");
+  for (const m of M.list()) assert.ok(typeof m.layout === "function" && typeof m.paint === "function" && m.thumb && m.endlessName);
+  assert.deepEqual(M.list().map((m) => m.endlessName), ["Endless swim", "Endless dive", "Hold the line"]);
+});
+
+/** A key-masher: random keys from the lesson (or two keys alternating), steady at `speed` x the target. */
+function mashRound(i, mode, { endless = false, style = "random", speed = 2, seed = 1 } = {}) {
+  const t = C.targetFor(i).wpm, rng = C.makeRng(seed);
+  const keys = [...C.allowedChars(i)].filter((c) => c !== "\n");
+  const two = C.LESSONS[i].keys.filter((k) => k.length === 1 && k !== "\n").concat(keys).slice(0, 2);
+  const round = C.createRound({ targetWpm: t, prompts: endless ? C.makePrompts(i, 12, rng) : C.makePrompts(i, null, rng, t), endless, more: () => C.makePrompts(i, 10, rng) });
+  const gap = 1000 / (t * 5 / 60 * speed), dt = 25;
+  round.begin(0);
+  let ms = 0, next = gap, n = 0, lay = null;
+  while (round.state === "play" && ms < 5 * 60000) {
+    ms += dt; round.frame(dt, ms);
+    while (round.state === "play" && ms >= next) {
+      const ch = style === "alternate" ? two[n++ % 2] : keys[Math.floor(rng() * keys.length)];
+      round.type(ch, ms); next += gap;
+    }
+    if (mode) lay = M.get(mode).layout(round.snapshot(ms), lay, { W: 1300, H: 420, dt, reduced: false });
+  }
+  return { ...round.result(), ms };
+}
+
+test("anti-mashing: random or alternating key mashers are caught quickly and never pass (every mode, endless too)", () => {
+  const lessons = [0, 1, 4, 13, 15, 23, 29];
+  let worst = 0;
+  for (const i of lessons) for (const style of ["random", "alternate"]) for (const speed of [1, 2, 4]) for (const endless of [false, true]) {
+    const base = mashRound(i, null, { endless, style, speed, seed: i + 3 });
+    for (const m of ["shark", "scuba", "space"]) {
+      const via = mashRound(i, m, { endless, style, speed, seed: i + 3 });
+      assert.equal(via.ms, base.ms, `lesson ${i + 1} ${style} x${speed} ${m}: same outcome through the renderer`);
+    }
+    assert.ok(base.eaten, `lesson ${i + 1}: ${style} masher at x${speed} ${endless ? "(endless)" : ""} is caught`);
+    assert.ok(base.ms < 15000, `lesson ${i + 1}: ${style} x${speed} caught quickly (${(base.ms / 1000).toFixed(1)} s)`);
+    worst = Math.max(worst, base.ms);
+    if (!endless) {
+      const p = { lessons: {} };
+      assert.equal(C.recordResult(p, i, "shark", base, C.targetFor(i)).passed, false, "a masher never passes");
+    }
+  }
+  console.log(`      slowest masher caught after ${(worst / 1000).toFixed(1)} s`);
+});
+
+test("lockout: a wrong key locks input; keys during the lock are errors and restart it", () => {
+  const round = C.createRound({ targetWpm: 20, prompts: ["fjfj", "jjff", "ffjj"] });
+  round.begin(0);
+  const cool = C.CONFIG.shark.errorCooldownMs;
+  assert.equal(round.type("k", 100).ok, false);
+  assert.ok(round.snapshot(100 + cool - 1).locked);
+  const d = round.snapshot(150).distance;
+  const r = round.type("f", 150); // the right key, but still locked
+  assert.equal(r.ok, false); assert.equal(r.locked, true);
+  assert.equal(round.snapshot(150).distance, d - C.CONFIG.shark.errorLunge, "a locked key still lunges");
+  assert.ok(round.snapshot(150 + cool - 1).locked, "the lock restarted");
+  assert.ok(!round.snapshot(150 + cool + 1).locked);
+  assert.equal(round.type("f", 150 + cool + 1).ok, true);
+  assert.equal(round.snapshot(600).errors, 2);
+});
+
+test("live accuracy: under 90% over the last keys makes the threat surge, in endless too", () => {
+  for (const endless of [false, true]) {
+    const round = C.createRound({ targetWpm: 20, prompts: Array(20).fill("fjfjfj"), endless, more: () => Array(10).fill("fjfj") });
+    round.begin(0);
+    let t = 0;
+    for (let n = 0; n < 12; n++) { t += 500; round.type(round.session.expected(), t); }
+    round.frame(10, t);
+    assert.ok(!round.snapshot(t).surging);
+    const f0 = round.snapshot(t).factor;
+    t += 500; round.type("k", t); t += 500; round.type("k", t);
+    t += 500; round.frame(10, t);
+    assert.ok(round.snapshot(t).surging, "2 wrong in 14 keys is under 90%");
+    assert.ok(Math.abs(round.snapshot(t).factor / f0 - C.CONFIG.shark.lowAccuracySurge) < 0.05);
+  }
+});
+
+test("endless keeps speeding up: +3% every 10 s with no cap, so every run ends", () => {
+  assert.ok(Math.abs(C.endlessFactor(10) - 1.03) < 1e-9);
+  assert.ok(C.endlessFactor(600) > 2);
+  // A perfect typist at 1.5x the target is still caught.
+  const t = 30, cps = t * 5 / 60 * 1.5;
+  const round = C.createRound({ targetWpm: t, prompts: C.makePrompts(10, 12, C.makeRng(2)), endless: true, more: () => C.makePrompts(10, 10, C.makeRng(3)) });
+  round.begin(0);
+  let ms = 0, k = 0;
+  while (round.state === "play" && ms < 30 * 60000) { ms += 50; round.frame(50, ms); while (round.state === "play" && k < Math.floor(ms / 1000 * cps)) { round.type(round.session.expected(), ms); k++; } }
+  assert.ok(round.result().eaten && ms > 60000, `caught after ${(ms / 1000).toFixed(0)} s`);
+});
+
+test("trophies: bronze at the goal, silver at 1.1x, gold at 1.2x", () => {
+  assert.equal(C.medalFor({ wpm: 20, target: 20 }), "bronze");
+  assert.equal(C.medalFor({ wpm: 22, target: 20 }), "silver");
+  assert.equal(C.medalFor({ wpm: 24, target: 20 }), "gold");
+  assert.equal(C.medalFor({ wpm: 19, target: 20 }), null);
+  const p = { lessons: { fj: { done: true, bestShark: { wpm: 25, target: 20 } } } };
+  assert.equal(C.lessonMedal(p, 0), "gold");
+  assert.equal(C.lessonMedal(p, 1), null);
+});
+
+test("student-facing text has no em dashes or spaced en dashes", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  for (const f of ["js/app.js", "js/config.js", "js/core.js", "js/modes.js", "js/code.js", "js/sentences.js", "index.html"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    const strings = src.match(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g) || [];
+    for (const s of strings) assert.ok(!/\u2014| \u2013 /.test(s), `${f}: ${s.slice(0, 80)}`);
+  }
 });
 
 console.log(`\n${passed} tests passed${process.exitCode ? ", some FAILED" : ""}`);

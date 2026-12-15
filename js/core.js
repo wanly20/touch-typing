@@ -14,10 +14,11 @@
   const cfg = isNode ? require("./config.js") : root.TypingConfig;
   const words = isNode ? require("./words.js") : root.TypingWords;
   const sentences = isNode ? require("./sentences.js") : root.TypingSentences;
-  const api = factory(cfg, words, sentences);
+  const code = isNode ? require("./code.js") : root.TypingCode;
+  const api = factory(cfg, words, sentences, code);
   if (isNode) module.exports = api;
   else root.TypingCore = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (TypingConfig, WORDS, SENTENCES) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (TypingConfig, WORDS, SENTENCES, CODE) {
   "use strict";
   const { CONFIG, LESSONS } = TypingConfig;
 
@@ -32,7 +33,7 @@
     ri: "67yuhjnm",
     rm: "8ik,",
     rr: "9ol.",
-    rp: "0-=p[]\\;'/",
+    rp: "0-=p[]\\;'/\n", // "\n" is the Enter key
     th: " ",
   };
   const FINGER = {};
@@ -73,7 +74,7 @@
   }
   const rowOf = (k) => ROWS.findIndex((r) => r.includes(k));
 
-  const keyLabel = (k) => (k === " " ? "Space" : k === ";" ? "; (semicolon)" : k === "'" ? "' (apostrophe)"
+  const keyLabel = (k) => (k === " " ? "Space" : k === "\n" ? "Enter" : k === ";" ? "; (semicolon)" : k === "'" ? "' (apostrophe)"
     : k === "," ? ", (comma)" : k === "." ? ". (full stop)" : k === "/" ? "/" : k.toUpperCase());
 
   /** "E: left middle finger, reach up from D" (for the Learn screen). */
@@ -85,6 +86,7 @@
     const home = HOME[f];
     let reach;
     if (k === home) reach = "home key: rest your finger here";
+    else if (k === "\n") reach = "stretch right from ;";
     else {
       const dr = rowOf(k) - rowOf(home);
       const where = dr === -2 ? "reach up two rows from" : dr === -1 ? "reach up from" : dr === 1 ? "reach down from" : "stretch sideways from";
@@ -93,6 +95,28 @@
     let text = `${keyLabel(ch)}: ${FINGER_NAME[f]}, ${reach}`;
     if (needsShift(ch)) text += `, holding ${shiftSideFor(ch) === "left" ? "Left" : "Right"} Shift`;
     return text;
+  }
+
+  const HINT_FINGER = { lp: "Left little finger", lr: "Left ring finger", lm: "Left middle finger", li: "Left pointer finger",
+    ri: "Right pointer finger", rm: "Right middle finger", rr: "Right ring finger", rp: "Right little finger", th: "Either thumb" };
+  /** "Next: J. Right pointer finger. It stays on its home key." (the Learn screen's hint) */
+  function hintFor(ch) {
+    if (ch == null) return "";
+    if (ch === " ") return "Next: Space. Either thumb.";
+    const k = baseKey(ch), f = FINGER[k];
+    const label = keyLabel(ch).split(" (")[0];
+    if (!f) return `Next: ${label}.`;
+    const home = HOME[f];
+    let reach;
+    if (k === home) reach = "It stays on its home key.";
+    else if (k === "\n") reach = "Stretch right from ;.";
+    else {
+      const dr = rowOf(k) - rowOf(home);
+      const from = keyLabel(home).split(" ")[0];
+      reach = dr === -2 ? `Reach up two rows from ${from}.` : dr === -1 ? `Reach up from ${from}.` : dr === 1 ? `Reach down from ${from}.` : `Stretch sideways from ${from}.`;
+    }
+    const shift = needsShift(ch) ? ` Hold ${shiftSideFor(ch) === "left" ? "Left" : "Right"} Shift.` : "";
+    return `Next: ${label}. ${HINT_FINGER[f]}. ${reach}${shift}`;
   }
 
   /* ---------------- Lessons and targets ---------------- */
@@ -129,6 +153,14 @@
   function baseWpm(i) {
     const L = LESSONS[i], w = CONFIG.wpm;
     if (L.wpm) return L.wpm;
+    if (L.kind === "symbols") {
+      // Straight line from the first to the last symbols lesson (symbolRamp).
+      const [[id0, v0], [id1, v1]] = w.symbolRamp;
+      const a = LESSONS.findIndex((x) => x.id === id0), b = LESSONS.findIndex((x) => x.id === id1);
+      if (b <= a) return v0;
+      return v0 + (v1 - v0) * Math.min(1, Math.max(0, (i - a) / (b - a)));
+    }
+    if (L.kind === "code") return w.codeWpm;
     if (L.kind === "letters") {
       // Straight lines between the letterRamp points, by letters known.
       const pts = w.letterRamp.map(([id, v]) => [knownLetters(LESSONS.findIndex((x) => x.id === id)).length, v]);
@@ -216,6 +248,35 @@
     return s;
   }
 
+  /* Symbols practice: little code-like pieces ("a = 1", "(b + c)", "# note", "\"hi\"").
+     Each pattern lists the symbols it needs; only patterns made of known keys are used. */
+  const SYMBOL_PATTERNS = [
+    ["=", (g) => `${g.v()} = ${g.n()}`], ["=", (g) => `${g.v()} = ${g.v()}`],
+    ["+", (g) => `${g.n()} + ${g.n()}`], ["+", (g) => `${g.v()} + ${g.n()}`], ["=+", (g) => `${g.v()} = ${g.v()} + ${g.n()}`],
+    ["()", (g) => `(${g.v()})`], ["()+", (g) => `(${g.v()} + ${g.n()})`], ["()", (g) => `${g.w()}(${g.v()})`], ["()=", (g) => `${g.v()} = (${g.n()})`],
+    ["#", (g) => `# ${g.w()} ${g.w()}`], ["#", (g) => `#${g.n()}`],
+    ['"', (g) => `"${g.w()}"`], ['"=', (g) => `${g.v()} = "${g.w()}"`], ['"()', (g) => `${g.w()}("${g.w()}")`],
+    ["-", (g) => `${g.v()} - ${g.n()}`], ["-", (g) => `-${g.n()}`], ["*", (g) => `${g.n()} * ${g.v()}`],
+    ["/", (g) => `${g.v()} / ${g.n()}`], ["*()+", (g) => `(${g.v()} + ${g.n()}) * ${g.n()}`], ["-/", (g) => `${g.n()} / ${g.n()} - ${g.v()}`],
+    ["[],", (g) => `[${g.n()}, ${g.n()}]`], ["[]", (g) => `${g.v()}[${g.n()}]`], ['[]",', (g) => `["${g.w()}", "${g.w()}"]`],
+    ["[]:", (g) => `${g.v()}[${g.n()}:${g.n()}]`], [":", (g) => `${g.w()}:`],
+    ["<", (g) => `${g.v()} < ${g.n()}`], [">", (g) => `${g.v()} > ${g.n()}`], ["<+", (g) => `${g.v()} + ${g.n()} < ${g.n()}`],
+  ];
+  const SHORT_NAMES = ["a", "b", "c", "x", "y", "n", "k", "total", "score", "num", "size", "cost", "pets", "laps", "speed", "sum", "box", "top", "age"];
+
+  function symbolToken(i, rng) {
+    const allowed = allowedChars(i), fresh = new Set(LESSONS[i].keys);
+    const shortWords = realWordsFor(i).filter((w) => w.length <= 6);
+    const g = {
+      v: () => pick(rng, SHORT_NAMES), n: () => String(randInt(rng, 1, 99)),
+      w: () => (shortWords.length ? pick(rng, shortWords) : pseudoWord(i, rng, 4)),
+    };
+    const ok = SYMBOL_PATTERNS.filter(([need]) => [...need].every((c) => allowed.has(c)));
+    const weighted = [];
+    for (const p of ok) { const n = [...p[0]].some((c) => fresh.has(c)) ? 4 : 1; for (let k = 0; k < n; k++) weighted.push(p); }
+    return pick(rng, weighted)[1](g);
+  }
+
   /**
    * One "word" of text for lesson i.
    * mode: "learn" | "practice" | "gate" | "shark"
@@ -227,6 +288,7 @@
       : L.kind === "letters" ? rws.gate
       : L.kind === "words" ? rws.gateWordsLesson : rws.gateLater;
     if (mode === "shark") share = Math.min(share, 0.25);
+    if (L.kind === "symbols" && rng() < 0.7) return symbolToken(i, rng);
     const pool = share > 0 ? realWordsFor(i) : [];
 
     // Numbers lessons: some tokens are numbers.
@@ -252,21 +314,28 @@
     const out = [];
     const fresh = L.keys.filter((k) => k !== "Shift");
     for (const k of fresh) {
+      if (k === "\n") continue; // Enter is practised as line breaks (see joinText)
       const ch = k === "?" ? "?" : k;
       const home = HOME[FINGER[baseKey(ch)]];
       out.push(ch.repeat(3));
       if (home && home !== ch && (k !== "?" || knownKeys(i).has(";"))) out.push(home + ch + home);
     }
-    if (fresh.length === 2) out.push(fresh[0] + fresh[1], fresh[1] + fresh[0]);
+    const pairable = fresh.filter((k) => k !== "\n");
+    if (pairable.length >= 2) out.push(pairable[0] + pairable[1], pairable[1] + pairable[0]);
     if (L.kind === "shift") {
       // Capitals from each hand: "Fad", "Jak".
       const letters = knownLetters(i);
       const left = letters.filter((c) => FINGER[c][0] === "l"), right = letters.filter((c) => FINGER[c][0] === "r");
       for (let n = 0; n < 3; n++) { out.push(pick(rng, left).toUpperCase() + pseudoWord(i, rng, 2)); out.push(pick(rng, right).toUpperCase() + pseudoWord(i, rng, 2)); }
     }
-    let s = out.join(" ");
-    while (s.length < length) s += (s ? " " : "") + (fresh.length && rng() < 0.4 ? drillOf(fresh, rng) : token(i, rng, "practice"));
-    return s;
+    while (out.join(" ").length < length) out.push(pairable.length && rng() < 0.4 ? drillOf(pairable, rng) : token(i, rng, "practice"));
+    return joinText(i, out, rng);
+  }
+  /** Joins words with spaces; once Enter is known, some gaps become new lines. */
+  function joinText(i, parts, rng) {
+    const p = knownKeys(i).has("\n") ? (LESSONS[i].keys.includes("\n") ? 0.25 : 0.1) : 0;
+    if (!p) return parts.join(" ");
+    return parts.map((w, n) => (n === 0 ? "" : rng() < p ? "\n" : " ") + w).join("");
   }
   function drillOf(fresh, rng) {
     let w = "";
@@ -296,6 +365,7 @@
   function makeText(i, mode, rng, length) {
     rng = rng || makeRng(Date.now() ^ Math.floor(Math.random() * 1e9));
     if (LESSONS[i].kind === "greatWhite") return sentenceText(i, rng, length || (mode === "gate" ? CONFIG.greatWhiteChars : CONFIG.practiceChars));
+    if (LESSONS[i].kind === "code") return codeText(i, rng, length || (mode === "gate" ? CONFIG.gateChars : mode === "learn" ? CONFIG.learnChars : CONFIG.practiceChars));
     if (mode === "learn") return learnText(i, rng, length);
     const target = length || (mode === "gate" ? CONFIG.gateChars : CONFIG.practiceChars);
     const parts = [];
@@ -306,8 +376,22 @@
       parts.push(t);
       len += t.length + 1;
     }
-    return parts.join(" ");
+    return joinText(i, parts, rng);
   }
+
+  /** Code lessons: whole, valid programs, one after another, about `length` characters. */
+  function codeSnippets(i, rng, length) {
+    const out = [];
+    let len = -1;
+    while (len < length) {
+      const sn = CODE.snippet(LESSONS[i].level || 1, rng, CONFIG.code.indent);
+      if (out.length && sn.join("\n") === out[out.length - 1].join("\n")) continue;
+      out.push(sn);
+      len += sn.join("\n").length + 1;
+    }
+    return out;
+  }
+  const codeText = (i, rng, length) => codeSnippets(i, rng, length).map((sn) => sn.join("\n")).join("\n");
 
   /**
    * Strings for a shark round: single words, later short garbled phrases.
@@ -320,6 +404,18 @@
     const needChars = count ? Infinity : (targetWpm || targetFor(i).wpm) * 5 / 60 * sc.roundSeconds;
     const out = [];
     let chars = 0;
+    if (LESSONS[i].kind === "code") {
+      // One line of code per string (comments left out; indents are not typed).
+      while (count ? out.length < count : (out.length < sc.minCodeLines || chars < needChars)) {
+        for (const line of CODE.snippet(LESSONS[i].level || 1, rng, CONFIG.code.indent)) {
+          if (!count && out.length >= sc.minCodeLines && chars >= needChars) break; // ~60 s, like every round
+          const p = line.trim();
+          if (p.startsWith("#") || (out.length && out[out.length - 1] === p)) continue;
+          out.push(p); chars += p.length + 1;
+        }
+      }
+      return count ? out.slice(0, count) : out;
+    }
     while (count ? out.length < count : (out.length < sc.minPrompts || chars < needChars)) {
       let p = token(i, rng, "shark");
       if (knownLetters(i).length >= 10 && rng() < 0.3) p += " " + token(i, rng, "shark");
@@ -346,10 +442,12 @@
    * an error and the student must press the right key to move on. So there is
    * nothing to delete, and every mistake costs both accuracy and time.
    */
-  function createSession(text) {
+  function createSession(text, opts = {}) {
+    const autoIndent = opts.autoIndent ?? CONFIG.code.autoIndent;
     const s = {
       text, pos: 0, correct: 0, errors: 0, start: null, end: null, errorHere: false,
       missed: new Set(), // positions that had at least one error
+      auto: new Set(),   // indent spaces typed for the student after Enter (not counted)
       get done() { return this.pos >= this.text.length; },
       expected() { return this.text[this.pos]; },
       press(ch, now) {
@@ -357,6 +455,7 @@
         if (this.start === null) this.start = now;
         if (ch === this.text[this.pos]) {
           this.correct++; this.pos++; this.errorHere = false;
+          if (ch === "\n" && autoIndent) while (this.text[this.pos] === " ") this.auto.add(this.pos++);
           if (this.done) this.end = now;
           return { ok: true, done: this.done };
         }
@@ -369,7 +468,8 @@
       },
       stats(now) {
         const ms = this.start === null ? 0 : (this.end ?? now) - this.start;
-        return { wpm: wpm(this.pos, ms), accuracy: accuracy(this.correct, this.errors), ms, chars: this.pos, errors: this.errors };
+        const chars = this.pos - this.auto.size;
+        return { wpm: wpm(chars, ms), accuracy: accuracy(this.correct, this.errors), ms, chars, errors: this.errors };
       },
     };
     return s;
@@ -411,6 +511,135 @@
   /** Shark speed (x target) after `seconds` of an endless "Keep swimming" run. */
   const endlessFactor = (seconds) => 1 + CONFIG.endless.rampPerMinute * Math.max(0, seconds) / 60;
 
+  function deepFreeze(o) {
+    if (o && typeof o === "object" && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); }
+    return o;
+  }
+
+  /**
+   * ONE model for every Challenge mode (Shark, Scuba, Space) and its endless run.
+   * The modes are only pictures of this model: they get frozen snapshots and can't
+   * change it. Same strings, speed, ramp, lunges, idle catch and pass rules.
+   *
+   * opts: { targetWpm, prompts, endless, more() -> more strings for endless }
+   * The app calls begin(t), frame(dtMs, t) every animation frame and
+   * type(ch, t, { wrongShift }) for each typed character. t is in milliseconds.
+   */
+  function createRound(opts) {
+    const sc = CONFIG.shark, game = CONFIG.game;
+    const prompts = opts.prompts.slice();
+    const totalChars = prompts.reduce((a, p) => a + p.length + 1, 0);
+    const shark = createShark(opts.targetWpm);
+    let session = createSession(prompts[0]);
+    const m = { state: "ready", idx: 0, chars: 0, correct: 0, errors: 0, streak: 0, startedAt: 0, endedAt: 0, eaten: false, seq: 0, events: [], danger: false,
+      lockUntil: -Infinity, recent: [] };
+    // Rolling accuracy over the last few keys: under the bar, the threat surges.
+    const lowAccuracy = () => {
+      if (m.recent.length < sc.rollingMin) return false;
+      return (m.recent.filter(Boolean).length / m.recent.length) * 100 < sc.rollingAccuracy;
+    };
+    const remember = (ok) => { m.recent.push(ok); if (m.recent.length > sc.rollingKeys) m.recent.shift(); };
+    const emit = (type, extra) => { m.events.push({ type, seq: ++m.seq, ...extra }); if (m.events.length > 24) m.events.shift(); };
+    const elapsed = (t) => (m.state === "play" ? t - m.startedAt : m.state === "over" ? m.endedAt - m.startedAt : 0);
+    function after(t) {
+      const d = shark.distance < game.dangerAt;
+      if (d && !m.danger) emit("danger");
+      m.danger = d;
+      if (shark.eaten) end(true, t);
+    }
+    function end(eaten, t) {
+      if (m.state === "over") return;
+      m.state = "over"; m.endedAt = t; m.eaten = eaten;
+      emit(eaten ? "caught" : "escape");
+    }
+    return {
+      get state() { return m.state; },
+      get session() { return session; },
+      countdown() { if (m.state === "ready") m.state = "countdown"; },
+      begin(t) {
+        if (m.state !== "ready" && m.state !== "countdown") return;
+        m.state = "play"; m.startedAt = t; emit("go");
+      },
+      frame(dt, t) {
+        if (m.state !== "play") return;
+        // The shark speeds up: through the round (by text typed) or, endless, over time.
+        shark.factor = (opts.endless ? endlessFactor(elapsed(t) / 1000) : rampFactor(m.chars / totalChars)) * (lowAccuracy() ? sc.lowAccuracySurge : 1);
+        shark.tick(Math.min(100, Math.max(0, dt))); // a hidden tab doesn't count as shark time
+        after(t);
+      },
+      type(ch, t, { wrongShift = false } = {}) {
+        if (m.state !== "play") return null;
+        if (t < m.lockUntil) {
+          // Locked after a mistake: any key is another error and restarts the lock (no mashing).
+          session.miss(t);
+          m.errors++; m.streak = 0; shark.error(); remember(false);
+          m.lockUntil = t + sc.errorCooldownMs;
+          emit("wrong", { pressed: ch, locked: true });
+          after(t);
+          return { ok: false, done: false, locked: true };
+        }
+        const res = wrongShift && ch === session.expected() ? session.miss(t) : session.press(ch, t);
+        remember(!!res.ok);
+        if (!res.ok) m.lockUntil = t + sc.errorCooldownMs;
+        if (res.ok) {
+          m.correct++; m.chars++; m.streak++; shark.correct(); emit("correct");
+          if (m.streak % game.streakEvery === 0) emit("streak", { n: m.streak });
+        } else { m.errors++; m.streak = 0; shark.error(); emit("wrong", { pressed: ch }); }
+        if (res.done) {
+          m.chars++; shark.correct(); // the gap between strings counts as a space
+          emit("clear", { index: m.idx });
+          m.idx++;
+          if (opts.endless && opts.more && m.idx + 3 >= prompts.length) prompts.push(...opts.more());
+          if (m.idx >= prompts.length) { end(false, t); return res; }
+          session = createSession(prompts[m.idx]);
+        }
+        after(t);
+        return res;
+      },
+      /** Abandon (Esc): nothing is recorded. */
+      stop(t) { if (m.state !== "over") { m.state = "over"; m.endedAt = t; } },
+      result() {
+        const ms = m.endedAt - m.startedAt;
+        return { wpm: wpm(m.chars, ms), accuracy: accuracy(m.correct, m.errors), eaten: m.eaten, metres: m.correct,
+          seconds: ms / 1000, progress: Math.min(1, m.chars / totalChars), distance: shark.distance };
+      },
+      /** A frozen picture of the round for the renderers. */
+      snapshot(t) {
+        const ms = elapsed(t);
+        const vis = [];
+        for (let k = Math.max(0, m.idx - 1); k < Math.min(prompts.length, m.idx + 4); k++) vis.push({ k, text: prompts[k], cleared: k < m.idx });
+        return deepFreeze({
+          state: m.state, endless: !!opts.endless, eaten: m.eaten,
+          distance: shark.distance, gap: shark.distance / sc.maxDistance, danger: shark.distance < game.dangerAt,
+          factor: shark.factor, progress: opts.endless ? 0 : Math.min(1, m.chars / totalChars),
+          idx: m.idx, count: opts.endless ? null : prompts.length, prompts: vis,
+          active: { text: prompts[m.idx] ?? "", pos: session.pos, errorHere: session.errorHere },
+          locked: m.state === "play" && t < m.lockUntil, surging: m.state === "play" && lowAccuracy(),
+          rollingAccuracy: m.recent.length ? (m.recent.filter(Boolean).length / m.recent.length) * 100 : 100,
+          next: prompts[m.idx + 1] ?? null,
+          chars: m.chars, correct: m.correct, errors: m.errors, streak: m.streak, metres: m.correct, elapsedMs: ms,
+          wpm: wpm(m.chars, ms), accuracy: accuracy(m.correct, m.errors), events: m.events.map((e) => ({ ...e })),
+        });
+      },
+    };
+  }
+
+  /* ---------------- Trophies (cosmetic) ---------------- */
+
+  /** "gold" | "silver" | "bronze" | null for a { wpm, target } record (speed / goal). */
+  function medalFor(entry) {
+    if (!entry || !entry.target) return null;
+    const r = entry.wpm / entry.target, t = CONFIG.trophies;
+    return r >= t.gold ? "gold" : r >= t.silver ? "silver" : r >= t.bronze ? "bronze" : null;
+  }
+  /** A lesson's trophy: its best challenge escape (Great White: best speed test). */
+  function lessonMedal(progress, i) {
+    const r = progress.lessons && progress.lessons[LESSONS[i].id];
+    if (!r || !r.done) return null;
+    return medalFor(isGreatWhiteKind(i) ? r.bestGate : r.bestShark) || "bronze";
+  }
+  const isGreatWhiteKind = (i) => LESSONS[i] && LESSONS[i].kind === "greatWhite";
+
   /* ---------------- Progress and unlocking ---------------- */
 
   const blankLesson = () => ({
@@ -430,7 +659,8 @@
   /** Lessons open strictly in order: lesson i needs lesson i-1 finished (shark survived). */
   function isLessonOpen(progress, i, unlockAll) {
     if (i < 0 || i >= LESSONS.length) return false;
-    return !!unlockAll || i === 0 || isDone(progress, i - 1);
+    // A lesson already finished stays open (e.g. after new lessons were added before it).
+    return !!unlockAll || i === 0 || isDone(progress, i - 1) || isDone(progress, i);
   }
   const REQUIRED = LESSONS.map((L, i) => i).filter((i) => !LESSONS[i].optional);
   const isGreatWhite = (i) => LESSONS[i] && LESSONS[i].kind === "greatWhite";
@@ -561,11 +791,12 @@
   }
 
   return {
-    CONFIG, LESSONS, FINGER, FINGER_NAME, HOME, ROWS, STEPS, STORE_KEY,
-    isUsChar, baseKey, needsShift, fingerFor, shiftSideFor, describeKey, keyLabel,
+    CONFIG, LESSONS, FINGER, FINGER_NAME, HOME, ROWS, STEPS, STORE_KEY, SHIFTED,
+    isUsChar, baseKey, needsShift, fingerFor, shiftSideFor, describeKey, keyLabel, hintFor,
     knownKeys, knownLetters, allowedChars, baseWpm, targetFor, clampMultiplier,
     makeRng, pseudoWord, realWordsFor, makeText, makePrompts,
-    wpm, accuracy, createSession, createShark, rampFactor, endlessFactor,
+    wpm, accuracy, createSession, createShark, rampFactor, endlessFactor, createRound, deepFreeze,
+    codeSnippets, symbolToken, medalFor, lessonMedal,
     lessonRecord, isDone, isLessonOpen, isStepOpen, currentLesson, nextStep, recordResult, summary,
     REQUIRED, isGreatWhite, stepsFor, isEndlessOpen, recordEndless,
     createStore,
