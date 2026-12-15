@@ -291,7 +291,12 @@ test("Enter and symbols: fingers, Shift side, hints", () => {
   assert.equal(C.shiftSideFor("="), null); assert.equal(C.shiftSideFor("["), null);
   assert.equal(C.hintFor("j", 1), "Next: J. Right index finger. It stays on its home key.");
   assert.equal(C.hintFor("\n", 28), "Next: Enter. Right little finger. Stretch right from the ; key, then come back home.");
-  assert.match(C.hintFor("(", 24), /Right ring finger\. Reach up two rows from L, then come back home\. Hold Left Shift\.$/);
+  // Shift comes first, for capitals and for every shifted symbol.
+  assert.equal(C.hintFor("T", 15), "Next: capital T. Hold right Shift with your little finger. Press T with your left index finger.");
+  assert.equal(C.hintFor("(", 24), "Next: ( . Hold left Shift with your little finger. Press 9 with your right ring finger.");
+  for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ?+()#\"*:<>") {
+    assert.match(C.hintFor(ch, 28), new RegExp(`^Next: .+\\. Hold ${C.shiftSideFor(ch)} Shift with your little finger\\. Press .+ with your ${C.FINGER_NAME[C.fingerFor(ch)]}\\.$`), ch);
+  }
   assert.equal(C.hintFor(" ", 0), "Next: space. Use your thumb.");
 });
 

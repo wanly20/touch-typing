@@ -99,7 +99,7 @@
 
   /**
    * "Next: T. Left index finger. Reach up from F, then come back home." (the Learn
-   * screen's hint). Lesson 1 (i = 0) comes before the home row, so it never says "home".
+   * screen's hint). Capitals and shifted symbols say Shift first. Lesson 1 (i = 0) comes before the home row, so it never says "home".
    */
   function hintFor(ch, i) {
     if (ch == null) return "";
@@ -107,6 +107,11 @@
     const k = baseKey(ch), f = FINGER[k];
     const label = keyLabel(ch);
     if (!f) return `Next: ${label}.`;
+    const side = shiftSideFor(ch);
+    if (side) { // Shift first, in the order the fingers move
+      const isCapital = /^[A-Z]$/.test(ch);
+      return `Next: ${isCapital ? `capital ${ch}` : `${ch} `}. Hold ${side} Shift with your little finger. Press ${isCapital ? ch : k === ";" ? "the ; key" : keyLabel(k)} with your ${FINGER_NAME[f]}.`;
+    }
     const home = HOME[f], from = home === ";" ? "the ; key" : keyLabel(home);
     const finger = FINGER_NAME[f][0].toUpperCase() + FINGER_NAME[f].slice(1);
     let reach;
@@ -116,8 +121,7 @@
       const go = k === "\n" ? "Stretch right" : dr === -2 ? "Reach up two rows" : dr === -1 ? "Reach up" : dr === 1 ? "Reach down" : "Stretch sideways";
       reach = ` ${go} from ${from}, then come back home.`;
     }
-    const shift = needsShift(ch) ? ` Hold ${shiftSideFor(ch) === "left" ? "Left" : "Right"} Shift.` : "";
-    return `Next: ${label}. ${finger}.${reach}${shift}`;
+    return `Next: ${label}. ${finger}.${reach}`;
   }
 
   /* ---------------- Lessons and targets ---------------- */

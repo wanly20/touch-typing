@@ -503,6 +503,44 @@ async function playRound(page, { delay = 40, idle = false, shotName = null, shot
     check(geo.rows.length === 5 && geo.rows.every((d) => d <= 2), `${size}: all five rows share the same edges`);
   }
 
+  // ---- Wrapped lines start flush left; the space stays at the end of the line above ----
+  for (const viewport of [{ width: 1366, height: 650 }, { width: 1366, height: 768 }, { width: 1920, height: 1000 }]) {
+    const pw = await newPage({ viewport, reducedMotion: "reduce" }, withData({ lessons: { fj: { learned: true } }, settings: { unlockAll: true } }));
+    await pw.goto(URL);
+    let wraps = 0, gaps = 0, indents = 0, marker = null;
+    for (const [i, step] of [[0, "learn"], [7, "learn"], [7, "practice"], [14, "gate"], [25, "learn"], [28, "practice"], [31, "gate"], [32, "gate"]]) {
+      await openLesson(pw, i);
+      await click(pw, `[data-step="${step}"]`);
+      const r = await pw.evaluate(() => {
+        const cs = [...document.querySelectorAll(".c")], out = { wraps: 0, gaps: 0, indents: 0, at: -1 };
+        const left = cs[0].getBoundingClientRect().left;
+        cs.forEach((c, n) => {
+          if (!n) return;
+          const a = cs[n - 1].getBoundingClientRect(), b = c.getBoundingClientRect();
+          if (b.left > a.left) return; // same line
+          if (cs[n - 1].classList.contains("nl")) { if (c.classList.contains("ind")) out.indents++; return; }
+          out.wraps++;
+          if (c.classList.contains("sp") || Math.abs(b.left - left) > 2 || !cs[n - 1].classList.contains("sp")) out.gaps++;
+          else if (out.at < 0) out.at = n - 1;
+        });
+        return out;
+      });
+      wraps += r.wraps; gaps += r.gaps; indents += r.indents;
+      if (marker === null && r.at > 0 && step === "learn") {
+        const text = await pw.$eval("#text", (e) => e.dataset.text);
+        await typeText(pw, text.slice(0, r.at), { delay: 0 });
+        marker = await pw.evaluate(() => {
+          const c = document.querySelector(".c.cur"), b = c.getBoundingClientRect(), box = document.querySelector(".text-clip").getBoundingClientRect();
+          return c.classList.contains("sp") && parseFloat(getComputedStyle(c, "::after").width) > 5 && b.right <= box.right + 1 && b.top >= box.top;
+        });
+        await shot(pw, `51_wrapped_line_${viewport.width}x${viewport.height}`);
+      }
+    }
+    check(wraps > 0 && gaps === 0, `${viewport.width}x${viewport.height}: wrapped lines start flush left (${wraps} wraps, ${gaps} with a gap)`);
+    check(marker === true, `${viewport.width}x${viewport.height}: the space at the end of a wrapped line shows its marker`);
+    check(indents > 0, `${viewport.width}x${viewport.height}: code lines keep their indents`);
+  }
+
   // ---- Hands keep up with fast typing, with the animation on; the next space is visible ----
   const pf = await newPage({}, withData({ lessons: { fj: { learned: true } }, settings: { unlockAll: true } }));
   await pf.goto(URL);

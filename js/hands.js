@@ -18,7 +18,7 @@
   const KB_ROWS = [
     [["`"], ["1"], ["2"], ["3"], ["4"], ["5"], ["6"], ["7"], ["8"], ["9"], ["0"], ["-"], ["="], ["Backspace", 2, "⌫"]],
     [["Tab", 1.5, "Tab"], ["q"], ["w"], ["e"], ["r"], ["t"], ["y"], ["u"], ["i"], ["o"], ["p"], ["["], ["]"], ["\\", 1.5]],
-    [["Caps", 1.75, "Caps"], ["a"], ["s"], ["d"], ["f"], ["g"], ["h"], ["j"], ["k"], ["l"], [";"], ["'"], ["Enter", 2.25, "Enter"]],
+    [["Search", 1.75, "Search"], ["a"], ["s"], ["d"], ["f"], ["g"], ["h"], ["j"], ["k"], ["l"], [";"], ["'"], ["Enter", 2.25, "Enter"]],
     [["ShiftLeft", 2.25, "Shift"], ["z"], ["x"], ["c"], ["v"], ["b"], ["n"], ["m"], [","], ["."], ["/"], ["ShiftRight", 2.75, "Shift"]],
   ];
   const COLS = 15, DEPTH = 6.75;     // the picture's size, with the hands below the keys
@@ -31,7 +31,7 @@
   const spaceL = KEY_BOX.c.x, spaceR = KEY_BOX.m.x + KEY_BOX.m.w, side = KEY_BOX.ShiftLeft.w, rest = COLS - spaceR;
   KB_ROWS.push([["CtrlLeft", side, "Ctrl"], ["AltLeft", spaceL - side, "Alt"], [" ", spaceR - spaceL, "Space"], ["AltRight", rest / 2, "Alt"], ["CtrlRight", rest / 2, "Ctrl"]]);
   placeRow(KB_ROWS[4], 4);
-  const MODIFIERS = new Set(["CtrlLeft", "AltLeft", "AltRight", "CtrlRight"]); // drawn faintly, never a key to press
+  const MODIFIERS = new Set(["Search", "CtrlLeft", "AltLeft", "AltRight", "CtrlRight"]); // drawn faintly, never a key to press
 
   const GAP = 0.09;       // the space between keys
   const TIP_Y = 0.79;     // fingertips land on the lower part of a key, so the letter stays clear

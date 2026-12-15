@@ -75,6 +75,7 @@
     fin: '<svg class="i-fin" viewBox="0 0 40 30" width="30" height="22" aria-hidden="true"><path d="M2 28 C14 24 20 10 24 2 C27 12 30 22 38 28 Z" fill="currentColor"/></svg>',
     star: '<svg class="i-star" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z" fill="currentColor"/></svg>',
     warn: '<svg class="i-warn" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2L23 21H1z" fill="currentColor"/><path d="M12 9v5M12 17v1" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    search: '<svg class="i-search" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15 15l6 6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
     sound: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path class="waves-i" d="M15 8.5a5 5 0 0 1 0 7M17.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   };
   const medalSvg = (m, size = 44) => {
@@ -182,7 +183,7 @@
       const symKnown = sym && known.has(sym);
       const isKnown = k === " " || known.has(ch) || symKnown;
       const isNew = fresh.has(ch) || (sym && fresh.has(sym));
-      const name = label ? esc(label) : `${symKnown ? `<span class="sym">${esc(sym)}</span>` : ""}<span>${esc(k.toUpperCase())}</span>`;
+      const name = k === "Search" ? ICON.search : label ? esc(label) : `${symKnown ? `<span class="sym">${esc(sym)}</span>` : ""}<span>${esc(k.toUpperCase())}</span>`;
       const cls = ["key", label ? "wide" : "", H.MODIFIERS.has(k) ? "mod" : isKnown ? "known" : "unknown", isNew ? "new" : "", group.has(k) ? "grouped" : "", (k === "f" || k === "j") ? "bump" : ""].join(" ");
       return `<div class="${cls}" data-k="${esc(k)}" style="--w:${w}"><span class="lab">${name}</span></div>`;
     }).join("")}</div>`).join("");
@@ -432,7 +433,8 @@
       }
       if (ch === " " && lineStart && CONFIG.code.autoIndent && n > 0) { html += `<span class="c ind" data-n="${n}"> </span>`; return; }
       lineStart = false;
-      if (ch === " ") { if (word) html += `<span class="w">${word}</span>`; word = ""; html += `<span class="c sp" data-n="${n}"> </span>`; }
+      // The space stays with the word before it, so a wrapped line never starts with a gap.
+      if (ch === " ") { html += `<span class="w">${word}<span class="c sp" data-n="${n}"> </span></span><wbr>`; word = ""; }
       else word += `<span class="c" data-n="${n}">${esc(ch)}</span>`;
     });
     if (word) html += `<span class="w">${word}</span>`;
